@@ -38,7 +38,7 @@ python3 -m pip install \
 wheelhouse 应包含：
 
 - `esim` 0.2.0 wheel；
-- `onelogg` 0.1.2 wheel；
+- `onelogg` 0.1.4 wheel；
 - PyYAML 6.x wheel；
 - Rich 及其运行时传递依赖。
 

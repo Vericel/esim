@@ -4,7 +4,7 @@ set -euo pipefail
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 output="${1:-$project_root/dist/wheelhouse}"
 python_command="${FF_PYTHON:-python3}"
-onelog_commit="d60dc49701944d88c90f3bd7fabf5bbbdb7d6f8c"
+onelog_commit="7efdd2bb61ceae128ed86cbeed53460abee5a1eb"
 
 mkdir -p "$output"
 if [[ -n "$(find "$output" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then

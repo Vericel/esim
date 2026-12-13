@@ -7,7 +7,7 @@
 ### Changed
 
 - 日志运行依赖迁移到带 PEP 561 内联类型的
-  `onelogg>=0.1.2,<0.2`，删除重复的本地 `onelog` stub。
+  `onelogg>=0.1.4,<0.2`，删除重复的本地 `onelog` stub。
 - 简化 esim TC/Rules phase hooks：`before`/`after` 直接使用命令列表，
   `continue_on_error` 上移到 hooks 层并同时作用于两个列表。
 - 将 demo 中覆盖 two-step TC 全部受支持字段的参考实体统一为
