@@ -5,6 +5,7 @@
 ## Unreleased
 
 ### Changed
+- 独立 ff 默认以 INFO 打印 filelist 读取、嵌套展开和源码路径解析过程。
 
 - 日志运行依赖迁移到带 PEP 561 内联类型的
   `onelogg>=0.1.4,<0.2`，删除重复的本地 `onelog` stub。

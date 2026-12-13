@@ -158,7 +158,7 @@ def test_cli_replaces_log_symlink_node_without_touching_target(
 
     assert completed.returncode == 0
     assert not log_file.is_symlink()
-    assert log_file.read_text(encoding="utf-8") == ""
+    assert "flattened output:" in log_file.read_text(encoding="utf-8")
     assert log_target.read_text(encoding="utf-8") == "target stays\n"
 
 
