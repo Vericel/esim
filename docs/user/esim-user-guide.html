@@ -342,6 +342,7 @@
           <ul class="nav-sections">
             <li><a class="nav-section-link" href="#logging-waivers">日志、finding 与 waiver</a></li>
             <li><a class="nav-section-link" href="#snapshots">快照与结果</a></li>
+            <li><a class="nav-section-link" href="#runverdi">用 Verdi 查看本次波形</a></li>
             <li><a class="nav-section-link" href="#recheck">独立日志重检</a></li>
             <li><a class="nav-section-link" href="#errors">错误与退出码</a></li>
           </ul></li>
@@ -384,6 +385,7 @@
           <ul class="nav-sections">
             <li><a class="nav-section-link" href="#logging-waivers">日志、finding 与 waiver</a></li>
             <li><a class="nav-section-link" href="#snapshots">快照与结果</a></li>
+            <li><a class="nav-section-link" href="#runverdi">用 Verdi 查看本次波形</a></li>
             <li><a class="nav-section-link" href="#recheck">独立日志重检</a></li>
             <li><a class="nav-section-link" href="#errors">错误与退出码</a></li>
           </ul></li>
@@ -895,7 +897,7 @@ ff→build→run，并重写快照、waiver 和本次日志。</li>
 </div>
 <ul>
 <li>隐含 <code>--keep</code>，复用兼容且可读的 <code>flattened.f</code>，只重做 build。</li>
-<li>two-step 只允许 <code>-b</code>；three-step 允许 <code>-b/-e</code>；<code>-r</code> 非法。</li>
+<li>two-step 只允许 <code>-b</code>；three-step 允许 <code>-b/-e</code>；<code>-r</code> 和 <code>-d</code> 非法。</li>
 <li>build 成功后 status 为 <code>NOT_RUN</code>，CLI 返回 0，并保留既有主仿真日志。</li>
 </ul>
 <h4>run action</h4>
@@ -906,7 +908,7 @@ ff→build→run，并重写快照、waiver 和本次日志。</li>
 </div>
 <ul>
 <li>要求 ff/filelist/build 上游配置兼容且 simulator build artifact 有效。</li>
-<li>只允许 <code>-r</code>，只执行 run，并得到 PASS 或 FAIL。</li>
+<li>阶段参数只允许 <code>-r</code> 和 <code>-d</code>，只执行 run，并得到 PASS 或 FAIL。</li>
 </ul>
 <p>Stage action 会重新解析当前 TC/Rules，并在兼容性校验成功后更新快照。esim
 不 hash HDL、header 或 <code>-y</code> library；选择 action 即表示用户确认未执行的
@@ -1032,6 +1034,49 @@ pre_&lt;phase&gt;.log  post_&lt;phase&gt;.log
 </code></pre>
 </div>
 </section>
+<section id="runverdi">
+<h3>用 Verdi 查看本次波形</h3>
+<p>如果测试平台使用 <code>$test$plusargs(&quot;dump&quot;)</code> 控制波形输出，可以在完整运行或单独仿真时使用 <code>-d</code>。</p>
+<div class="highlight language-bash">
+<div class="code-toolbar"><span class="code-language">Bash</span></div>
+<pre><code>esim xxx.yyy:func.smoke -d
+esim xxx.yyy:func.smoke -a run -d
+</code></pre>
+</div>
+<p>每个 <code>-d</code> 等价于同位置的 <code>-r +dump</code>，无需参数。默认不追加 <code>+dump</code>。
+波形格式、文件名和所需辅助文件由测试平台决定。<code>ff -d</code> 仍用于定义宏。</p>
+<p>VCS 的 <code>simv</code> 返回后，仿真目录中会生成两个可独立执行的脚本。</p>
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>有本次波形</th>
+<th>无本次波形</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>./runverdi</code></td>
+<td>加载设计和波形</td>
+<td>只加载设计</td>
+</tr>
+<tr>
+<td><code>./startverdi</code></td>
+<td>只传入波形</td>
+<td>直接执行 <code>verdi</code></td>
+</tr>
+</tbody>
+</table>
+<p>请确保 <code>verdi</code> 在 PATH 中。只有 <code>runverdi</code> 要求编译生成带 KDB 的 <code>simv.daidir</code>。如需波形请按测试平台要求开启 FSDB dump。
+esim 默认不加 <code>-kdb</code>。需要时可在 two-step 使用 <code>-b &quot;-kdb&quot;</code>，
+在 three-step 使用 <code>-b &quot;-kdb&quot; -e &quot;-kdb&quot;</code>。已有 Rules 提供该参数时无需重复添加。</p>
+<p>完整运行、<code>--keep</code> 和 <code>-a run</code> 都会在 simv 返回后、run.post 前更新脚本，
+包括仿真 FAIL 的情况。两个脚本都用 <code>-ssf</code> 加载本次仿真在目录顶层
+新增或修改的所有普通 <code>*.fsdb</code> 文件，按文件名排序，跳过未变化的旧文件。
+脚本会跳过已移走的波形。没有可加载的波形时，两个脚本都省略 <code>-ssf</code>。
+若缺少设计目录 <code>simv.daidir</code>，只有 <code>runverdi</code> 会报错并退出 1。
+仅编译、编译失败、run.pre 阻断和 <code>esim check</code> 不生成新脚本。</p>
+</section>
 <section id="recheck">
 <h3>独立日志重检</h3>
 <p>更新 waiver 后可以只重判既有仿真主日志：</p>
@@ -1151,6 +1196,10 @@ result 状态并返回 0；不会拿 build/hook 日志代替仿真结论。</p>
 <tr>
 <td>run 参数</td>
 <td><code>-r FRAGMENT</code></td>
+</tr>
+<tr>
+<td>请求输出波形</td>
+<td><code>-d</code>，等价于 <code>-r +dump</code></td>
 </tr>
 <tr>
 <td>保留 cache 的完整运行</td>

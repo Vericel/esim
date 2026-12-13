@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -34,6 +35,9 @@ class SimulatorPlan:
     build_artifacts: tuple[Path, ...]
     artifact_validator: Callable[[Path], bool]
     primary_log: Path
+    run_context: Callable[[Path], AbstractContextManager[None]] = lambda _: (
+        nullcontext()
+    )
 
 
 class SimulatorAdapter(Protocol):

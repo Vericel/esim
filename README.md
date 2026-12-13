@@ -22,6 +22,7 @@ export DV_HOME=/proj/aaa/dv  # 可选，默认使用当前目录
 export SIM_TMP=/proj/aaa/sim_tmp  # 可选，默认使用 ${PROJ_DIR:-$PWD}/sim_tmp
 
 esim xxx.yyy:func.smoke
+esim xxx.yyy:func.smoke -d  # 传入 +dump，需测试平台支持
 esim xxx.yyy:func.smoke -f coverage -r "+ntb_random_seed=17"
 esim xxx.yyy:func.smoke -a run -r "+UVM_VERBOSITY=UVM_HIGH"
 esim check /proj/aaa/sim_tmp/xxx.yyy/default/func.smoke

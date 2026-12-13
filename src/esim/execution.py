@@ -206,31 +206,28 @@ class ExecutionEngine:
     ) -> bool:
         if not self._artifacts_valid(run.simulator_plan):
             return False
-        return (
-            self._hook(
-                run,
-                "run",
-                "pre",
-                run.hooks.run.pre,
-                run.hooks.run.continue_on_error,
-                commands,
-                evaluations,
-            )
-            and self._tool(
-                run,
-                run.simulator_plan.run_step,
-                commands,
-                evaluations,
-            )
-            and self._hook(
-                run,
-                "run",
-                "post",
-                run.hooks.run.post,
-                run.hooks.run.continue_on_error,
-                commands,
-                evaluations,
-            )
+        if not self._hook(
+            run,
+            "run",
+            "pre",
+            run.hooks.run.pre,
+            run.hooks.run.continue_on_error,
+            commands,
+            evaluations,
+        ):
+            return False
+        plan = run.simulator_plan
+        with plan.run_context(run.layout.directory):
+            if not self._tool(run, plan.run_step, commands, evaluations):
+                return False
+        return self._hook(
+            run,
+            "run",
+            "post",
+            run.hooks.run.post,
+            run.hooks.run.continue_on_error,
+            commands,
+            evaluations,
         )
 
     @staticmethod

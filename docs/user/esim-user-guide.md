@@ -413,7 +413,7 @@ esim xxx.yyy:func.smoke -a build -b "-debug_access+all"
 ```
 
 - 隐含 `--keep`，复用兼容且可读的 `flattened.f`，只重做 build。
-- two-step 只允许 `-b`；three-step 允许 `-b/-e`；`-r` 非法。
+- two-step 只允许 `-b`；three-step 允许 `-b/-e`；`-r` 和 `-d` 非法。
 - build 成功后 status 为 `NOT_RUN`，CLI 返回 0，并保留既有主仿真日志。
 
 #### run action
@@ -423,7 +423,7 @@ esim xxx.yyy:func.smoke -a run -r "+ntb_random_seed=18"
 ```
 
 - 要求 ff/filelist/build 上游配置兼容且 simulator build artifact 有效。
-- 只允许 `-r`，只执行 run，并得到 PASS 或 FAIL。
+- 阶段参数只允许 `-r` 和 `-d`，只执行 run，并得到 PASS 或 FAIL。
 
 Stage action 会重新解析当前 TC/Rules，并在兼容性校验成功后更新快照。esim
 不 hash HDL、header 或 `-y` library；选择 action 即表示用户确认未执行的
@@ -521,6 +521,36 @@ esim.log  flattened.f  ff.log  vcs.log  vlogan.log  simv.log
 pre_<phase>.log  post_<phase>.log
 ```
 
+### 用 Verdi 查看本次波形 {#runverdi}
+
+如果测试平台使用 `$test$plusargs("dump")` 控制波形输出，可以在完整运行或单独仿真时使用 `-d`。
+
+```bash
+esim xxx.yyy:func.smoke -d
+esim xxx.yyy:func.smoke -a run -d
+```
+
+每个 `-d` 等价于同位置的 `-r +dump`，无需参数。默认不追加 `+dump`。
+波形格式、文件名和所需辅助文件由测试平台决定。`ff -d` 仍用于定义宏。
+
+VCS 的 `simv` 返回后，仿真目录中会生成两个可独立执行的脚本。
+
+| 命令 | 有本次波形 | 无本次波形 |
+| --- | --- | --- |
+| `./runverdi` | 加载设计和波形 | 只加载设计 |
+| `./startverdi` | 只传入波形 | 直接执行 `verdi` |
+
+请确保 `verdi` 在 PATH 中。只有 `runverdi` 要求编译生成带 KDB 的 `simv.daidir`。如需波形请按测试平台要求开启 FSDB dump。
+esim 默认不加 `-kdb`。需要时可在 two-step 使用 `-b "-kdb"`，
+在 three-step 使用 `-b "-kdb" -e "-kdb"`。已有 Rules 提供该参数时无需重复添加。
+
+完整运行、`--keep` 和 `-a run` 都会在 simv 返回后、run.post 前更新脚本，
+包括仿真 FAIL 的情况。两个脚本都用 `-ssf` 加载本次仿真在目录顶层
+新增或修改的所有普通 `*.fsdb` 文件，按文件名排序，跳过未变化的旧文件。
+脚本会跳过已移走的波形。没有可加载的波形时，两个脚本都省略 `-ssf`。
+若缺少设计目录 `simv.daidir`，只有 `runverdi` 会报错并退出 1。
+仅编译、编译失败、run.pre 阻断和 `esim check` 不生成新脚本。
+
 ### 独立日志重检 {#recheck}
 
 更新 waiver 后可以只重判既有仿真主日志：
@@ -580,6 +610,7 @@ result 状态并返回 0；不会拿 build/hook 日志代替仿真结论。
 | two-step build 参数 | `-b FRAGMENT` |
 | three-step analyze/elaborate 参数 | `-b FRAGMENT -e FRAGMENT` |
 | run 参数 | `-r FRAGMENT` |
+| 请求输出波形 | `-d`，等价于 `-r +dump` |
 | 保留 cache 的完整运行 | `-k` |
 | 只做 build/run | `-a build` / `-a run` |
 | 只重检主日志 | `esim check <absolute-sim-dir>` |

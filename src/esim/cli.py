@@ -230,6 +230,13 @@ def _run_parser() -> argparse.ArgumentParser:
     parser.add_argument("-b", dest="build_args", action="append", default=[])
     parser.add_argument("-e", dest="elaborate_args", action="append", default=[])
     parser.add_argument("-r", dest="run_args", action="append", default=[])
+    parser.add_argument(
+        "-d",
+        dest="run_args",
+        action="append_const",
+        const="+dump",
+        help="request waveform dumping (equivalent to -r +dump)",
+    )
     parser.add_argument("--debug", action="store_true")
     return parser
 
@@ -255,6 +262,7 @@ def _normalize_phase_options(arguments: list[str]) -> list[str]:
         "-b",
         "-e",
         "-r",
+        "-d",
         "--debug",
     }
     normalized: list[str] = []
@@ -295,9 +303,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             elaborate_args = tuple(cast(list[str], parsed.elaborate_args))
             run_args = tuple(cast(list[str], parsed.run_args))
             if action is Action.RUN and (build_args or elaborate_args):
-                raise InputError("run action only accepts -r phase arguments")
+                raise InputError("run action only accepts -r or -d phase arguments")
             if action is Action.BUILD and run_args:
-                raise InputError("build action does not accept -r phase arguments")
+                raise InputError(
+                    "build action does not accept -r or -d phase arguments"
+                )
             application = _application(dict(os.environ), debug, timing)
             outcome = application.run(
                 RunRequest(
