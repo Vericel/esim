@@ -7,7 +7,7 @@ import pytest
 
 from esim import RunRequest
 from esim.configuration import CompileRequest, ConfigurationCompiler
-from esim.errors import InputError, SelectorError
+from esim.errors import SelectorError
 
 
 def test_logical_tc_uses_default_rules_and_derives_simulation_identity(
@@ -17,10 +17,10 @@ def test_logical_tc_uses_default_rules_and_derives_simulation_identity(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
+    sim_tmp = tmp_path / "runs"
 
     located = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     ).locate(RunRequest(tc_selector="xxx.yyy:func.smoke"))
 
     assert located.entry_tc == dv_home / "xxx/yyy/tests/func/smoke.yaml"
@@ -28,7 +28,7 @@ def test_logical_tc_uses_default_rules_and_derives_simulation_identity(
     assert located.identity.dtb_key == "xxx.yyy"
     assert located.identity.rules_key == "default"
     assert located.identity.test_key == "func.smoke"
-    assert located.identity.directory == dv_tmp / "xxx.yyy/default/func.smoke"
+    assert located.identity.directory == sim_tmp / "xxx.yyy/default/func.smoke"
 
 
 def test_logical_tc_supports_traditional_suffixes_and_local_three_step_rules(
@@ -38,10 +38,10 @@ def test_logical_tc_supports_traditional_suffixes_and_local_three_step_rules(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
+    sim_tmp = tmp_path / "runs"
 
     located = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     ).locate(RunRequest(tc_selector="xxx.zzz:func.smoke"))
 
     assert located.entry_tc == dv_home / "xxx/zzz/tests/func/smoke.tc"
@@ -49,7 +49,7 @@ def test_logical_tc_supports_traditional_suffixes_and_local_three_step_rules(
     assert located.identity.dtb_key == "xxx.zzz"
     assert located.identity.rules_key == "default"
     assert located.identity.test_key == "func.smoke"
-    assert located.identity.directory == dv_tmp / "xxx.zzz/default/func.smoke"
+    assert located.identity.directory == sim_tmp / "xxx.zzz/default/func.smoke"
 
 
 def test_absolute_tc_and_rules_derive_the_same_simulation_identity(
@@ -59,12 +59,12 @@ def test_absolute_tc_and_rules_derive_the_same_simulation_identity(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
+    sim_tmp = tmp_path / "runs"
     entry_tc = dv_home / "xxx/yyy/tests/func/smoke.yaml"
     entry_rules = dv_home / "xxx/yyy/rules/coverage.yaml"
 
     located = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     ).locate(
         RunRequest(
             tc_selector=str(entry_tc),
@@ -77,7 +77,7 @@ def test_absolute_tc_and_rules_derive_the_same_simulation_identity(
     assert located.identity.dtb_key == "xxx.yyy"
     assert located.identity.rules_key == "coverage"
     assert located.identity.test_key == "func.smoke"
-    assert located.identity.directory == dv_tmp / "xxx.yyy/coverage/func.smoke"
+    assert located.identity.directory == sim_tmp / "xxx.yyy/coverage/func.smoke"
 
 
 def test_logical_rules_fall_back_to_a_runnable_common_configuration(
@@ -87,11 +87,11 @@ def test_logical_rules_fall_back_to_a_runnable_common_configuration(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
+    sim_tmp = tmp_path / "runs"
     filelist = dv_home / "xxx/yyy/tb/top.f"
     environment = {
         "DV_HOME": str(dv_home),
-        "DV_TMP": str(dv_tmp),
+        "SIM_TMP": str(sim_tmp),
         "ESIM_DEMO_COMMON_FILELIST": str(filelist),
     }
     compiler = ConfigurationCompiler(environment=environment)
@@ -104,7 +104,7 @@ def test_logical_rules_fall_back_to_a_runnable_common_configuration(
     compiled = compiler.compile(CompileRequest(located=located, run_request=request))
 
     assert located.entry_rules == dv_home / "dtb_common/rules/portable.yaml"
-    assert located.identity.directory == dv_tmp / "xxx.yyy/portable/func.smoke"
+    assert located.identity.directory == sim_tmp / "xxx.yyy/portable/func.smoke"
     assert compiled.resolved_rules.filelist == filelist
     assert compiled.resolved_rules.tags == ("vcs", "portable", "common-rules")
     assert compiled.resolved_rules.build.argv == (
@@ -123,7 +123,7 @@ def test_relative_tc_path_is_rejected_as_an_input_error(tmp_path: Path) -> None:
         ConfigurationCompiler(
             environment={
                 "DV_HOME": str(tmp_path / "dv"),
-                "DV_TMP": str(tmp_path / "runs"),
+                "SIM_TMP": str(tmp_path / "runs"),
             }
         ).locate(RunRequest(tc_selector="tests/func/smoke.tc"))
 
@@ -135,7 +135,7 @@ def test_missing_logical_tc_reports_the_searched_candidates(tmp_path: Path) -> N
         ConfigurationCompiler(
             environment={
                 "DV_HOME": str(dv_home),
-                "DV_TMP": str(tmp_path / "runs"),
+                "SIM_TMP": str(tmp_path / "runs"),
             }
         ).locate(RunRequest(tc_selector="xxx.yyy:func.missing"))
 
@@ -158,7 +158,7 @@ def test_relative_rules_path_is_rejected_as_an_input_error(tmp_path: Path) -> No
         ConfigurationCompiler(
             environment={
                 "DV_HOME": str(project / "dv"),
-                "DV_TMP": str(tmp_path / "runs"),
+                "SIM_TMP": str(tmp_path / "runs"),
             }
         ).locate(
             RunRequest(
@@ -181,7 +181,7 @@ def test_absolute_tc_outside_the_tests_tree_is_rejected(tmp_path: Path) -> None:
         ConfigurationCompiler(
             environment={
                 "DV_HOME": str(dv_home),
-                "DV_TMP": str(tmp_path / "runs"),
+                "SIM_TMP": str(tmp_path / "runs"),
             }
         ).locate(RunRequest(tc_selector=str(invalid_tc)))
 
@@ -203,7 +203,7 @@ def test_absolute_rules_outside_a_rules_directory_is_rejected(
         ConfigurationCompiler(
             environment={
                 "DV_HOME": str(dv_home),
-                "DV_TMP": str(tmp_path / "runs"),
+                "SIM_TMP": str(tmp_path / "runs"),
             }
         ).locate(
             RunRequest(
@@ -213,13 +213,16 @@ def test_absolute_rules_outside_a_rules_directory_is_rejected(
         )
 
 
-def test_missing_required_environment_is_a_controlled_input_error(
+def test_missing_dv_home_uses_current_directory_even_with_project_root(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with pytest.raises(InputError, match="required environment variable is not set"):
-        ConfigurationCompiler(environment={"DV_HOME": str(tmp_path / "dv")}).locate(
-            RunRequest(tc_selector="xxx.yyy:func.smoke")
-        )
+    dv = Path(__file__).parent / "fixtures/esim-demo-project/dv"
+    monkeypatch.chdir(dv)
+    located = ConfigurationCompiler(environment={"PROJ_DIR": str(tmp_path)}).locate(
+        RunRequest(tc_selector="xxx.yyy:func.smoke")
+    )
+    assert located.entry_tc == dv / "xxx/yyy/tests/func/smoke.yaml"
 
 
 @pytest.mark.parametrize(
@@ -240,7 +243,7 @@ def test_logical_tc_rejects_non_dotted_path_segments_before_search(
         ConfigurationCompiler(
             environment={
                 "DV_HOME": str(tmp_path / "dv"),
-                "DV_TMP": str(tmp_path / "runs"),
+                "SIM_TMP": str(tmp_path / "runs"),
             }
         ).locate(RunRequest(tc_selector=selector))
 
@@ -258,7 +261,7 @@ def test_logical_rules_name_rejects_path_syntax(
         ConfigurationCompiler(
             environment={
                 "DV_HOME": str(project / "dv"),
-                "DV_TMP": str(tmp_path / "runs"),
+                "SIM_TMP": str(tmp_path / "runs"),
             }
         ).locate(
             RunRequest(

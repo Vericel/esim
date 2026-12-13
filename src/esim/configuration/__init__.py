@@ -12,7 +12,6 @@ from typing import cast
 from esim.errors import (
     CacheCompatibilityError,
     ConfigurationError,
-    InputError,
     SelectorError,
 )
 from esim.model import (
@@ -46,8 +45,8 @@ class CompileRequest:
 
 @dataclass(frozen=True)
 class _PhaseHooksFragment:
-    before: tuple[str, ...] = ()
-    after: tuple[str, ...] = ()
+    pre: tuple[str, ...] = ()
+    post: tuple[str, ...] = ()
     continue_on_error: bool | None = None
 
 
@@ -86,10 +85,19 @@ class _LoadedConfig:
 class ConfigurationCompiler:
     def __init__(self, *, environment: Mapping[str, str]) -> None:
         self._environment = dict(environment)
+        if not self._environment.get("DV_HOME"):
+            self._environment["DV_HOME"] = str(Path.cwd())
+        self.dv_home = self._absolute(Path(self._environment["DV_HOME"]))
 
     def locate(self, request: RunRequest) -> LocatedInvocation:
-        dv_home = self._required_path("DV_HOME")
-        dv_tmp = self._required_path("DV_TMP")
+        dv_home = self.dv_home
+        configured_root = self._environment.get("SIM_TMP")
+        if configured_root:
+            sim_tmp = self._absolute(Path(configured_root))
+        else:
+            project = self._environment.get("PROJ_DIR")
+            base = self._absolute(Path(project)) if project else Path.cwd()
+            sim_tmp = base / "sim_tmp"
         entry_tc, dtb_key, test_key = self._locate_tc(
             request.tc_selector,
             dv_home,
@@ -104,12 +112,13 @@ class ConfigurationCompiler:
             dtb_key=dtb_key,
             rules_key=rules_key,
             test_key=test_key,
-            directory=self._absolute(dv_tmp / dtb_key / rules_key / test_key),
+            directory=self._absolute(sim_tmp / dtb_key / rules_key / test_key),
         )
         return LocatedInvocation(
             entry_tc=self._absolute(entry_tc),
             entry_rules=self._absolute(entry_rules),
             identity=identity,
+            fallback_root=None if configured_root else sim_tmp,
         )
 
     def compile(self, request: CompileRequest) -> CompiledInvocation:
@@ -247,6 +256,10 @@ class ConfigurationCompiler:
             "cached tc.yaml",
             CacheCompatibilityError,
         )
+        # Older snapshots used before/after. Normalize only phase hook keys.
+        for key in ("ff", "build"):
+            if key in fields:
+                self._normalize_cached_hooks(cached.get(key), key)
         changed = tuple(
             field for field in fields if current.get(field) != cached.get(field)
         )
@@ -256,6 +269,19 @@ class ConfigurationCompiler:
                 f"  action: {action.value}\n"
                 f"  changed: {', '.join(changed)}"
             )
+
+    def _normalize_cached_hooks(self, value: object, phase_name: str) -> None:
+        if not isinstance(value, dict):
+            return
+        phase = cast(dict[str, object], value)
+        hooks = phase.get("hooks")
+        if isinstance(hooks, dict):
+            phase["hooks"] = self._canonical_hooks(
+                cast(dict[str, object], hooks), phase_name, Path("tc.yaml")
+            )
+        if phase_name == "build":
+            for key in ("analyze", "elaborate"):
+                self._normalize_cached_hooks(phase.get(key), key)
 
     def _render_rules_yaml(self, rules: ResolvedRules) -> str:
         snapshot = self._configuration_snapshot(rules)
@@ -338,10 +364,10 @@ class ConfigurationCompiler:
     @staticmethod
     def _hooks_snapshot(hooks: PhaseHooks) -> dict[str, object]:
         snapshot: dict[str, object] = {}
-        if hooks.before:
-            snapshot["before"] = list(hooks.before)
-        if hooks.after:
-            snapshot["after"] = list(hooks.after)
+        if hooks.pre:
+            snapshot["pre"] = list(hooks.pre)
+        if hooks.post:
+            snapshot["post"] = list(hooks.post)
         if hooks.continue_on_error:
             snapshot["continue_on_error"] = True
         return snapshot
@@ -587,7 +613,7 @@ class ConfigurationCompiler:
             hooks = cast(dict[str, object], value)
             for key in hooks:
                 path = f"{prefix}.{key}"
-                if key not in {"before", "after", "continue_on_error"}:
+                if key not in {"pre", "post", "before", "after", "continue_on_error"}:
                     record(path)
 
         def visit_phase(
@@ -649,7 +675,7 @@ class ConfigurationCompiler:
         return tuple(included_paths)
 
     def _is_rules_path(self, path: Path) -> bool:
-        dv_home = self._required_path("DV_HOME")
+        dv_home = self.dv_home
         try:
             relative = path.relative_to(dv_home)
         except ValueError as error:
@@ -807,6 +833,7 @@ class ConfigurationCompiler:
             return _PhaseHooksFragment()
         value = phase["hooks"]
         hooks = self._mapping(value, path, f"{phase_name}.hooks")
+        hooks = self._canonical_hooks(hooks, phase_name, path)
         continue_value = hooks.get("continue_on_error")
         if continue_value is not None and not isinstance(continue_value, bool):
             raise ConfigurationError(
@@ -815,10 +842,25 @@ class ConfigurationCompiler:
                 f"  field: {phase_name}.hooks.continue_on_error"
             )
         return _PhaseHooksFragment(
-            before=self._hook_commands(hooks, "before", phase_name, path),
-            after=self._hook_commands(hooks, "after", phase_name, path),
+            pre=self._hook_commands(hooks, "pre", phase_name, path),
+            post=self._hook_commands(hooks, "post", phase_name, path),
             continue_on_error=continue_value,
         )
+
+    @staticmethod
+    def _canonical_hooks(
+        hooks: dict[str, object], phase_name: str, path: Path
+    ) -> dict[str, object]:
+        normalized = hooks.copy()
+        for old, new in (("before", "pre"), ("after", "post")):
+            if old in normalized:
+                if new in normalized:
+                    raise ConfigurationError(
+                        f"conflicting hook keys: {phase_name}.hooks.{old} and {new}\n"
+                        f"  source: {path}"
+                    )
+                normalized[new] = normalized.pop(old)
+        return normalized
 
     def _hook_commands(
         self,
@@ -1017,8 +1059,8 @@ class ConfigurationCompiler:
         later: _PhaseHooksFragment,
     ) -> _PhaseHooksFragment:
         return _PhaseHooksFragment(
-            before=(*earlier.before, *later.before),
-            after=(*earlier.after, *later.after),
+            pre=(*earlier.pre, *later.pre),
+            post=(*earlier.post, *later.post),
             continue_on_error=(
                 later.continue_on_error
                 if later.continue_on_error is not None
@@ -1038,8 +1080,8 @@ class ConfigurationCompiler:
     @staticmethod
     def _finalize_hooks(hooks: _PhaseHooksFragment) -> PhaseHooks:
         return PhaseHooks(
-            before=hooks.before,
-            after=hooks.after,
+            pre=hooks.pre,
+            post=hooks.post,
             continue_on_error=bool(hooks.continue_on_error),
         )
 
@@ -1175,16 +1217,6 @@ class ConfigurationCompiler:
             return False
         mode = stat.S_IMODE(path.stat().st_mode)
         return bool(mode & 0o444) and os.access(path, os.R_OK)
-
-    def _required_path(self, name: str) -> Path:
-        value = self._environment.get(name)
-        if value is None or not value:
-            raise InputError(
-                "required environment variable is not set\n"
-                f"  variable: {name}\n"
-                f"  suggestion: export {name} with an absolute directory path"
-            )
-        return self._absolute(Path(value))
 
     @staticmethod
     def _absolute(path: Path) -> Path:

@@ -146,10 +146,10 @@ def test_run_hooks_use_independent_bash_commands_and_aggregate_logs(
     runner = _ScriptedProcessRunner(
         (
             _ScriptedResponse(output="build complete\n", artifacts=(layout.simv,)),
-            _ScriptedResponse(output="before one\n"),
-            _ScriptedResponse(output="before two\n"),
+            _ScriptedResponse(output="pre one\n"),
+            _ScriptedResponse(output="pre two\n"),
             _ScriptedResponse(output="simulation complete\n"),
-            _ScriptedResponse(output="after run\n"),
+            _ScriptedResponse(output="post run\n"),
         )
     )
     policy = LogPolicy()
@@ -169,8 +169,8 @@ def test_run_hooks_use_independent_bash_commands_and_aggregate_logs(
             ),
             hooks=ExecutionHooks(
                 run=PhaseHooks(
-                    before=("echo before-one", "echo before-two"),
-                    after=("echo after-run",),
+                    pre=("echo pre-one", "echo pre-two"),
+                    post=("echo post-run",),
                 )
             ),
         )
@@ -180,24 +180,24 @@ def test_run_hooks_use_independent_bash_commands_and_aggregate_logs(
     assert tuple(record.node for record in report.commands) == (
         "ff",
         "build",
-        "run.before[0]",
-        "run.before[1]",
+        "run.pre[0]",
+        "run.pre[1]",
         "run",
-        "run.after[0]",
+        "run.post[0]",
     )
     assert runner.commands[1].argv == (
         "/bin/bash",
         "-o",
         "pipefail",
         "-c",
-        "echo before-one",
+        "echo pre-one",
     )
     assert all(command.cwd == simulation_directory for command in runner.commands)
     assert (simulation_directory / "pre_run.log").read_text(encoding="utf-8") == (
-        "before one\nbefore two\n"
+        "pre one\npre two\n"
     )
     assert (simulation_directory / "post_run.log").read_text(encoding="utf-8") == (
-        "after run\n"
+        "post run\n"
     )
 
 
@@ -239,8 +239,8 @@ def test_build_action_reuses_flat_filelist_and_preserves_existing_run_log(
             ),
             hooks=ExecutionHooks(
                 build=PhaseHooks(
-                    before=("echo pre-build",),
-                    after=("echo post-build",),
+                    pre=("echo pre-build",),
+                    post=("echo post-build",),
                 )
             ),
         )
@@ -248,9 +248,9 @@ def test_build_action_reuses_flat_filelist_and_preserves_existing_run_log(
 
     assert report.status is RunStatus.NOT_RUN
     assert tuple(record.node for record in report.commands) == (
-        "build.before[0]",
+        "build.pre[0]",
         "build",
-        "build.after[0]",
+        "build.post[0]",
     )
     assert layout.flattened_filelist.read_text(encoding="utf-8") == (
         "/project/dut.sv\n"
@@ -398,20 +398,20 @@ def test_three_step_execution_preserves_nested_build_hook_order(
     )
     runner = _ScriptedProcessRunner(
         (
-            _ScriptedResponse(output="build before\n"),
-            _ScriptedResponse(output="analyze before\n"),
+            _ScriptedResponse(output="build pre\n"),
+            _ScriptedResponse(output="analyze pre\n"),
             _ScriptedResponse(output="analysis complete\n"),
-            _ScriptedResponse(output="analyze after\n"),
-            _ScriptedResponse(output="elaborate before\n"),
+            _ScriptedResponse(output="analyze post\n"),
+            _ScriptedResponse(output="elaborate pre\n"),
             _ScriptedResponse(
                 output="elaboration complete\n",
                 artifacts=(layout.simv,),
             ),
-            _ScriptedResponse(output="elaborate after\n"),
-            _ScriptedResponse(output="build after\n"),
-            _ScriptedResponse(output="run before\n"),
+            _ScriptedResponse(output="elaborate post\n"),
+            _ScriptedResponse(output="build post\n"),
+            _ScriptedResponse(output="run pre\n"),
             _ScriptedResponse(output="simulation complete\n"),
-            _ScriptedResponse(output="run after\n"),
+            _ScriptedResponse(output="run post\n"),
         )
     )
     policy = LogPolicy()
@@ -434,20 +434,20 @@ def test_three_step_execution_preserves_nested_build_hook_order(
             ),
             hooks=ExecutionHooks(
                 build=PhaseHooks(
-                    before=one_command("build-before"),
-                    after=one_command("build-after"),
+                    pre=one_command("build-pre"),
+                    post=one_command("build-post"),
                 ),
                 analyze=PhaseHooks(
-                    before=one_command("analyze-before"),
-                    after=one_command("analyze-after"),
+                    pre=one_command("analyze-pre"),
+                    post=one_command("analyze-post"),
                 ),
                 elaborate=PhaseHooks(
-                    before=one_command("elaborate-before"),
-                    after=one_command("elaborate-after"),
+                    pre=one_command("elaborate-pre"),
+                    post=one_command("elaborate-post"),
                 ),
                 run=PhaseHooks(
-                    before=one_command("run-before"),
-                    after=one_command("run-after"),
+                    pre=one_command("run-pre"),
+                    post=one_command("run-post"),
                 ),
             ),
         )
@@ -456,17 +456,17 @@ def test_three_step_execution_preserves_nested_build_hook_order(
     assert report.status is RunStatus.PASS
     assert tuple(record.node for record in report.commands) == (
         "ff",
-        "build.before[0]",
-        "analyze.before[0]",
+        "build.pre[0]",
+        "analyze.pre[0]",
         "analyze",
-        "analyze.after[0]",
-        "elaborate.before[0]",
+        "analyze.post[0]",
+        "elaborate.pre[0]",
         "elaborate",
-        "elaborate.after[0]",
-        "build.after[0]",
-        "run.before[0]",
+        "elaborate.post[0]",
+        "build.post[0]",
+        "run.pre[0]",
         "run",
-        "run.after[0]",
+        "run.post[0]",
     )
 
 
@@ -508,7 +508,7 @@ def test_hook_continue_on_error_finishes_only_the_current_hook_then_stops(
             ),
             hooks=ExecutionHooks(
                 build=PhaseHooks(
-                    before=("command-one", "command-two"),
+                    pre=("command-one", "command-two"),
                     continue_on_error=True,
                 )
             ),
@@ -518,11 +518,11 @@ def test_hook_continue_on_error_finishes_only_the_current_hook_then_stops(
     assert report.status is RunStatus.FAIL
     assert tuple(record.node for record in report.commands) == (
         "ff",
-        "build.before[0]",
-        "build.before[1]",
+        "build.pre[0]",
+        "build.pre[1]",
     )
     assert tuple(record.returncode for record in report.commands) == (0, 9, 0)
-    assert layout.hook_log("build", "before").read_text(encoding="utf-8") == (
+    assert layout.hook_log("build", "pre").read_text(encoding="utf-8") == (
         "first command stopped\ncleanup command completed\n"
     )
     assert not layout.vcs_log.exists()

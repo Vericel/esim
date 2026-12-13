@@ -22,7 +22,7 @@
 | ff `-d/--define` 与条件 filelist | `tb/full.f`、`COMPLETE_YYY` | complete-yaml flattened.f 断言 |
 | two-step | yyy default/full Rules | complete-yaml workspace 测试 |
 | three-step | zzz default/full Rules | complete-three-step 应用测试 |
-| ff/build/run before/after | yyy full Rules/TC | complete-yaml workspace logs |
+| ff/build/run pre/post | yyy full Rules/TC | complete-yaml workspace logs |
 | build/analyze/elaborate 嵌套 hooks | zzz full-base Rules | complete-three-step node order |
 | hook 独立 Bash 与日志聚合 | base/smoke/complete hooks | `test_run_hooks_use_independent_bash_commands_and_aggregate_logs` |
 | phase 级 `continue_on_error` 合并与失败截断 | yyy full-left/complete 配置 | 配置继承测试与 execution failure 测试 |

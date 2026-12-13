@@ -24,8 +24,8 @@ def test_application_runs_full_two_step_flow_and_publishes_auditable_result(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
-    simulation_directory = dv_tmp / "xxx.yyy/default/func.smoke"
+    sim_tmp = tmp_path / "runs"
+    simulation_directory = sim_tmp / "xxx.yyy/default/func.smoke"
     runner = ScriptedProcessRunner(
         (
             ScriptedResponse(output="ff setup complete\n"),
@@ -39,7 +39,7 @@ def test_application_runs_full_two_step_flow_and_publishes_auditable_result(
             ScriptedResponse(output="post processing complete\n"),
         )
     )
-    environment = {"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+    environment = {"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     log_policy = LogPolicy()
     application = EsimApplication(
         environment=environment,
@@ -71,13 +71,13 @@ def test_application_runs_full_two_step_flow_and_publishes_auditable_result(
     assert result["status"] == "PASS"
     assert result["action"] == "full"
     assert [command["node"] for command in result["commands"]] == [
-        "ff.before[0]",
+        "ff.pre[0]",
         "ff",
         "build",
-        "run.before[0]",
-        "run.before[1]",
+        "run.pre[0]",
+        "run.pre[1]",
         "run",
-        "run.after[0]",
+        "run.post[0]",
     ]
     assert result["findings"] == []
     assert result["ignored_fields"] == []
@@ -91,8 +91,8 @@ def test_complete_three_step_demo_runs_every_nested_hook_and_cli_argument(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
-    simulation_directory = dv_tmp / "xxx.zzz/full/features.complete"
+    sim_tmp = tmp_path / "runs"
+    simulation_directory = sim_tmp / "xxx.zzz/full/features.complete"
     runner = ScriptedProcessRunner(
         (
             ScriptedResponse(output="common ff setup complete\n"),
@@ -113,7 +113,7 @@ def test_complete_three_step_demo_runs_every_nested_hook_and_cli_argument(
             ScriptedResponse(output="zzz run post-processing complete\n"),
         )
     )
-    environment = {"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+    environment = {"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     log_policy = LogPolicy()
     application = EsimApplication(
         environment=environment,
@@ -139,20 +139,20 @@ def test_complete_three_step_demo_runs_every_nested_hook_and_cli_argument(
         (simulation_directory / "result.yaml").read_text(encoding="utf-8")
     )
     assert [command["node"] for command in result["commands"]] == [
-        "ff.before[0]",
+        "ff.pre[0]",
         "ff",
-        "ff.after[0]",
-        "build.before[0]",
-        "analyze.before[0]",
+        "ff.post[0]",
+        "build.pre[0]",
+        "analyze.pre[0]",
         "analyze",
-        "analyze.after[0]",
-        "elaborate.before[0]",
+        "analyze.post[0]",
+        "elaborate.pre[0]",
         "elaborate",
-        "elaborate.after[0]",
-        "build.after[0]",
-        "run.before[0]",
+        "elaborate.post[0]",
+        "build.post[0]",
+        "run.pre[0]",
         "run",
-        "run.after[0]",
+        "run.post[0]",
     ]
     commands = {command["node"]: command["argv"] for command in result["commands"]}
     assert commands["analyze"][3:-2] == [
@@ -186,9 +186,9 @@ def test_complete_tc_demo_publishes_every_auditable_workspace_artifact(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
+    sim_tmp = tmp_path / "runs"
     yyy_home = dv_home / "xxx/yyy"
-    simulation_directory = dv_tmp / "xxx.yyy/full/features.complete"
+    simulation_directory = sim_tmp / "xxx.yyy/full/features.complete"
     simulation_directory.mkdir(parents=True)
     (simulation_directory / "stale.txt").write_text("stale\n", encoding="utf-8")
     responses = [ScriptedResponse(output="phase complete\n") for _ in range(20)]
@@ -200,7 +200,7 @@ def test_complete_tc_demo_publishes_every_auditable_workspace_artifact(
     runner = ScriptedProcessRunner(tuple(responses))
     environment = {
         "DV_HOME": str(dv_home),
-        "DV_TMP": str(dv_tmp),
+        "SIM_TMP": str(sim_tmp),
         "ESIM_DEMO_CONFIG_ROOT": str(yyy_home),
         "ESIM_DEMO_YYY_RULES": "$ESIM_DEMO_CONFIG_ROOT/rules",
         "ESIM_DEMO_YYY_TESTS": "${ESIM_DEMO_CONFIG_ROOT}/tests",
@@ -289,10 +289,10 @@ def test_unsupported_fields_each_publish_a_warning_and_result_entry(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
+    sim_tmp = tmp_path / "runs"
     yyy_home = dv_home / "xxx/yyy"
     simulation_directory = (
-        dv_tmp / "xxx.yyy/unsupported-fields/features.unsupported-fields"
+        sim_tmp / "xxx.yyy/unsupported-fields/features.unsupported-fields"
     )
     responses = (
         ScriptedResponse(output="ff setup complete\n"),
@@ -303,7 +303,7 @@ def test_unsupported_fields_each_publish_a_warning_and_result_entry(
         ScriptedResponse(output="UVM_INFO simulation complete\n"),
     )
     runner = ScriptedProcessRunner(responses)
-    environment = {"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+    environment = {"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     warnings: list[str] = []
     log_policy = LogPolicy()
     application = EsimApplication(
@@ -348,9 +348,9 @@ def test_run_action_rejects_changed_build_configuration_before_commands(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
-    simulation_directory = dv_tmp / "xxx.yyy/default/func.smoke"
-    environment = {"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+    sim_tmp = tmp_path / "runs"
+    simulation_directory = sim_tmp / "xxx.yyy/default/func.smoke"
+    environment = {"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     initial_runner = ScriptedProcessRunner(
         (
             ScriptedResponse(output="ff setup complete\n"),
@@ -425,9 +425,9 @@ def test_stage_action_rejects_missing_required_cache_before_publishing_inputs(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
-    simulation_directory = dv_tmp / "xxx.yyy/default/func.smoke"
-    environment = {"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+    sim_tmp = tmp_path / "runs"
+    simulation_directory = sim_tmp / "xxx.yyy/default/func.smoke"
+    environment = {"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     initial_runner = ScriptedProcessRunner(
         (
             ScriptedResponse(output="ff setup complete\n"),
@@ -483,9 +483,9 @@ def test_build_then_run_actions_reuse_only_their_required_upstream_cache(
     project = tmp_path / "project"
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
-    dv_tmp = tmp_path / "runs"
-    simulation_directory = dv_tmp / "xxx.yyy/default/func.smoke"
-    environment = {"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+    sim_tmp = tmp_path / "runs"
+    simulation_directory = sim_tmp / "xxx.yyy/default/func.smoke"
+    environment = {"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     initial_runner = ScriptedProcessRunner(
         (
             ScriptedResponse(output="ff setup complete\n"),
@@ -511,6 +511,11 @@ def test_build_then_run_actions_reuse_only_their_required_upstream_cache(
         log_policy=initial_policy,
         simulators=SimulatorRegistry.default(),
     ).run(RunRequest(tc_selector="xxx.yyy:func.smoke"))
+    snapshot = simulation_directory / "tc.yaml"
+    snapshot.write_text(
+        snapshot.read_text(encoding="utf-8").replace("pre:", "before:"),
+        encoding="utf-8",
+    )
     flattened_before = (simulation_directory / "flattened.f").read_text(
         encoding="utf-8"
     )

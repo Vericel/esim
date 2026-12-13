@@ -11,7 +11,7 @@ run:
   args:
     - +ESIM_DEMO_CASE=complete
   hooks:
-    before:
+    pre:
       - echo "zzz run setup complete"
-    after:
+    post:
       - echo "zzz run post-processing complete"

@@ -11,8 +11,8 @@ build:
   args:
     - +define+BASE_TC
   hooks:
-    before:
-      - echo "yyy testcase-base build before"
+    pre:
+      - echo "yyy testcase-base build pre"
 
 run:
   args:

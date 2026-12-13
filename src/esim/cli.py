@@ -24,10 +24,14 @@ def _warning(message: str) -> None:
 
 
 def _application(environment: Mapping[str, str]) -> EsimApplication:
+    configuration = ConfigurationCompiler(environment=environment)
+    if not environment.get("DV_HOME"):
+        _warning(f"DV_HOME is unset or empty, using {configuration.dv_home}")
+        environment = {**environment, "DV_HOME": str(configuration.dv_home)}
     policy = LogPolicy()
     return EsimApplication(
         environment=environment,
-        configuration=ConfigurationCompiler(environment=environment),
+        configuration=configuration,
         workspaces=WorkspaceManager(),
         execution=ExecutionEngine(
             process_runner=SubprocessRunner(),

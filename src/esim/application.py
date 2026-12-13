@@ -51,6 +51,8 @@ class EsimApplication:
         warning: Callable[[str], None] | None = None,
     ) -> None:
         self._environment = dict(environment)
+        if not self._environment.get("DV_HOME"):
+            self._environment["DV_HOME"] = str(configuration.dv_home)
         self._configuration = configuration
         self._workspaces = workspaces
         self._execution = execution
@@ -60,6 +62,8 @@ class EsimApplication:
 
     def run(self, request: RunRequest) -> RunOutcome:
         located = self._configuration.locate(request)
+        if located.fallback_root is not None:
+            self._warning(f"SIM_TMP is unset or empty, using {located.fallback_root}")
         mode = self._workspace_mode(request)
         with self._workspaces.open(located.identity, mode) as workspace:
             cached_state = (
@@ -107,7 +111,7 @@ class EsimApplication:
                 ),
             )
             self._validate_stage_cache(request.action, workspace.layout, plan)
-            dv_home = self._required_path("DV_HOME")
+            dv_home = self._configuration.dv_home
             entry_rules_directory = (
                 dv_home / Path(*located.identity.dtb_key.split(".")) / "rules"
             )
@@ -199,7 +203,7 @@ class EsimApplication:
             except (TypeError, ValueError) as error:
                 raise InputError("cached tc.yaml has an invalid flow") from error
             entry_rules_directory = self._entry_rules_from_snapshot(testcase)
-            dv_home = self._required_path("DV_HOME")
+            dv_home = self._configuration.dv_home
             waivers = self._log_policy.compile(
                 WaiverSources(
                     common_rules_directory=dv_home / "dtb_common/rules",
@@ -259,7 +263,7 @@ class EsimApplication:
         if not isinstance(entry_tc_value, str):
             raise InputError("cached tc.yaml is missing source.entry_tc")
         entry_tc = Path(os.path.abspath(entry_tc_value))
-        dv_home = self._required_path("DV_HOME")
+        dv_home = self._configuration.dv_home
         try:
             relative = entry_tc.relative_to(dv_home)
             tests_index = relative.parts.index("tests")
@@ -332,12 +336,6 @@ class EsimApplication:
         if request.action is not Action.FULL:
             return WorkspaceMode.ACTION
         return WorkspaceMode.KEEP if request.keep else WorkspaceMode.CLEAN
-
-    def _required_path(self, name: str) -> Path:
-        value = self._environment.get(name)
-        if not value:
-            raise InputError(f"missing required environment variable: {name}")
-        return Path(os.path.abspath(value))
 
     @staticmethod
     def _render_result(

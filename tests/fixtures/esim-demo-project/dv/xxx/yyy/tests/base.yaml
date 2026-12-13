@@ -6,5 +6,5 @@ run:
   args:
     - +ESIM_DEMO_BASE=yyy
   hooks:
-    before:
+    pre:
       - source $DV_HOME/dtb_common/env/common_setup.sh && echo "xxx.yyy base testcase setup complete"

@@ -450,13 +450,14 @@ ff --help
 <div class="highlight language-bash">
 <div class="code-toolbar"><span class="code-language">Bash</span></div>
 <pre><code><span class="syntax-command">export</span> <span class="syntax-variable">DV_HOME</span><span class="syntax-operator">=</span>/proj/aaa/dv
-<span class="syntax-command">export</span> <span class="syntax-variable">DV_TMP</span><span class="syntax-operator">=</span>/proj/aaa/dv_tmp
+<span class="syntax-command">export</span> <span class="syntax-variable">SIM_TMP</span><span class="syntax-operator">=</span>/proj/aaa/sim_tmp
 </code></pre>
 </div>
 <ul>
-<li><code>$DV_HOME</code> 是 TC、Rules、环境脚本和 testbench 的项目根。</li>
-<li><code>$DV_TMP</code> 是仿真目录根，运行时产物不会写回源码目录。</li>
+<li><code>$DV_HOME</code> 是 TC、Rules、环境脚本和 testbench 的项目根。若 <code>DV_HOME</code> 未设置或为空，<code>esim</code> 和 <code>esim check</code> 使用启动时的当前目录作为 <code>DV_HOME</code>，并打印一条包含该绝对路径的 WARNING。该值也用于配置展开、FF、hooks 和仿真工具。 例如在包含 <code>top/</code> 的 <code>dv/</code> 目录内可直接执行 <code>esim top:func.demo</code>。</li>
+<li>仿真目录根可选。优先使用非空的 <code>SIM_TMP</code>。当它未设置或为空时，esim 打印一条 WARNING，指出实际使用的仿真根目录。若 <code>PROJ_DIR</code> 非空，使用 <code>$PROJ_DIR/sim_tmp</code>，否则使用启动 esim 时工作目录下的 <code>sim_tmp</code>。</li>
 </ul>
+<p>下文路径中的 <code>$SIM_TMP</code> 表示实际使用的根目录。回退不会设置调用方 Shell 的环境变量。</p>
 </section>
 <section id="project-layout">
 <h3>项目目录</h3>
@@ -506,7 +507,7 @@ TC 所属 DTB 的规则在其后补充。</p>
 检查：</p>
 <div class="highlight language-bash">
 <div class="code-toolbar"><span class="code-language">Bash</span></div>
-<pre><code>cat <span class="syntax-string">&quot;</span><span class="syntax-variable">$DV_TMP</span><span class="syntax-string">/xxx.yyy/default/func.smoke/result.yaml</span><span class="syntax-string">&quot;</span>
+<pre><code>cat <span class="syntax-string">&quot;</span><span class="syntax-variable">$SIM_TMP</span><span class="syntax-string">/xxx.yyy/default/func.smoke/result.yaml</span><span class="syntax-string">&quot;</span>
 </code></pre>
 </div>
 </section>
@@ -663,7 +664,7 @@ three-step-only 字段不属于该 TC。</p>
 → CLI 阶段参数
 </code></pre>
 </div>
-<p>phase args 和 before/after 命令列表依次追加并保留重复；tags 追加后稳定去重；
+<p>phase args 和 pre/post 命令列表依次追加并保留重复；tags 追加后稳定去重；
 phase 的 <code>hooks.continue_on_error</code> 由后层显式值覆盖，缺省为 <code>false</code>。</p>
 </section>
 </div>
@@ -696,7 +697,7 @@ phase 的 <code>hooks.continue_on_error</code> 由后层显式值覆盖，缺省
   <span class="syntax-key">args</span>:
     - <span class="syntax-string">-full64</span><span class="syntax-string"> </span><span class="syntax-string">-sverilog</span><span class="syntax-string"> </span><span class="syntax-string">-top</span><span class="syntax-string"> </span><span class="syntax-string">top_tb</span>
   <span class="syntax-key">hooks</span>:
-    <span class="syntax-key">after</span>:
+    <span class="syntax-key">post</span>:
       - <span class="syntax-string">python</span><span class="syntax-string"> </span><span class="syntax-string">$DV_HOME/xxx/yyy/tb/check_build.py</span>
 
 <span class="syntax-key">run</span>:
@@ -736,7 +737,7 @@ phase 的 <code>hooks.continue_on_error</code> 由后层显式值覆盖，缺省
 
 <span class="syntax-key">build</span>:
   <span class="syntax-key">hooks</span>:
-    <span class="syntax-key">before</span>:
+    <span class="syntax-key">pre</span>:
       - <span class="syntax-string">echo</span><span class="syntax-string"> </span><span class="syntax-string">build-ready</span>
   <span class="syntax-key">analyze</span>:
     <span class="syntax-key">args</span>:
@@ -753,10 +754,10 @@ phase 的 <code>hooks.continue_on_error</code> 由后层显式值覆盖，缺省
 <p>three-step 不允许直接 <code>build.args</code>。执行顺序固定为：</p>
 <div class="highlight language-text">
 <div class="code-toolbar"><span class="code-language">Text</span></div>
-<pre><code>build.before
-→ analyze.before → analyze → analyze log check → analyze.after
-→ elaborate.before → elaborate → elaborate log check → elaborate.after
-→ build.after
+<pre><code>build.pre
+→ analyze.pre → analyze → analyze log check → analyze.post
+→ elaborate.pre → elaborate → elaborate log check → elaborate.post
+→ build.post
 </code></pre>
 </div>
 <p>任一用户 hook、主命令或日志检查失败都会截断其后用户节点；esim 自身的
@@ -814,23 +815,24 @@ cleanup 仍会保存结果和释放资源。</p>
 <div class="code-toolbar"><span class="code-language">YAML</span></div>
 <pre><code><span class="syntax-key">run</span>:
   <span class="syntax-key">hooks</span>:
-    <span class="syntax-key">before</span>:
+    <span class="syntax-key">pre</span>:
       - <span class="syntax-string">source</span><span class="syntax-string"> </span><span class="syntax-string">$DV_HOME/xxx/yyy/env/setup.sh</span><span class="syntax-string"> </span><span class="syntax-string">&amp;&amp;</span><span class="syntax-string"> </span><span class="syntax-string">echo</span><span class="syntax-string"> </span><span class="syntax-string">ready</span>
       - <span class="syntax-string">csh</span><span class="syntax-string"> </span><span class="syntax-string">-f</span><span class="syntax-string"> </span><span class="syntax-string">-c</span><span class="syntax-string"> </span><span class="syntax-string">&#x27;source</span><span class="syntax-string"> </span><span class="syntax-string">setup.csh;</span><span class="syntax-string"> </span><span class="syntax-string">./prepare.csh&#x27;</span>
-    <span class="syntax-key">after</span>:
+    <span class="syntax-key">post</span>:
       - <span class="syntax-string">python</span><span class="syntax-string"> </span><span class="syntax-string">post_process.py</span><span class="syntax-string"> </span><span class="syntax-string">--mode</span><span class="syntax-string"> </span><span class="syntax-string">check</span>
     <span class="syntax-key">continue_on_error</span>: <span class="syntax-string">false</span>
 </code></pre>
 </div>
 <ul>
 <li><code>hooks</code> 是可选 mapping，空 mapping 合法。</li>
-<li><code>before</code>/<code>after</code> 必须是字符串列表，不能使用标量简写。</li>
+<li>同一 hooks 节点中，同一时机只能配置一个字段名，重复指定新旧名称会报错。</li>
+<li><code>pre</code>/<code>post</code> 必须是字符串列表，不能使用标量简写。</li>
 <li>每条 command 必须是非空单行字符串。</li>
 <li>每条 command 在仿真目录中由独立的
 <code>/bin/bash -o pipefail -c &lt;command&gt;</code> 执行。</li>
 <li>同一 hook 的 commands 不共享 <code>cd</code>、export 或 shell function。</li>
 <li>需要 csh/zsh 时在 command 中显式调用，或执行带 shebang 的脚本。</li>
-<li>phase 级 <code>continue_on_error: true</code> 同时作用于 before/after，只会继续当前列表的剩余命令；hook 最终仍失败，
+<li>phase 级 <code>continue_on_error: true</code> 同时作用于 pre/post，只会继续当前列表的剩余命令；hook 最终仍失败，
 不进入后续节点。Command failure 不能被 waiver 放过。</li>
 <li>合并后没有 command 的 hook 不执行，也不产生空日志。</li>
 </ul>
@@ -847,13 +849,13 @@ cleanup 仍会保存结果和释放资源。</p>
 <p>目标目录固定为：</p>
 <div class="highlight language-text">
 <div class="code-toolbar"><span class="code-language">Text</span></div>
-<pre><code>$DV_TMP/&lt;dotted-dtb-key&gt;/&lt;rules-file-stem&gt;/&lt;dotted-test-key&gt;/
+<pre><code>$SIM_TMP/&lt;dotted-dtb-key&gt;/&lt;rules-file-stem&gt;/&lt;dotted-test-key&gt;/
 </code></pre>
 </div>
 <p>例如：</p>
 <div class="highlight language-text">
 <div class="code-toolbar"><span class="code-language">Text</span></div>
-<pre><code>$DV_TMP/xxx.yyy/default/func.smoke/
+<pre><code>$SIM_TMP/xxx.yyy/default/func.smoke/
 </code></pre>
 </div>
 <p>所有命令都以该目录为工作目录。YAML 不能覆盖 cwd；args/commands 中的相对
@@ -957,7 +959,7 @@ build artifact 固定为 <code>simv</code> 及其关联目录。用户 args 中�
 <td><code>simv.log</code></td>
 </tr>
 <tr>
-<td>hook before / after</td>
+<td>hook pre / post</td>
 <td><code>pre_&lt;phase&gt;.log</code> / <code>post_&lt;phase&gt;.log</code></td>
 </tr>
 </tbody>
@@ -1017,7 +1019,7 @@ pre_&lt;phase&gt;.log  post_&lt;phase&gt;.log
 <p>更新 waiver 后可以只重判既有仿真主日志：</p>
 <div class="highlight language-bash">
 <div class="code-toolbar"><span class="code-language">Bash</span></div>
-<pre><code>esim check /proj/aaa/dv_tmp/xxx.yyy/default/func.smoke
+<pre><code>esim check /proj/aaa/sim_tmp/xxx.yyy/default/func.smoke
 </code></pre>
 </div>
 <p><code>check</code> 获取同一把锁，重新读取快照、合并 waiver，并且只重检 adapter 指定
@@ -1158,7 +1160,7 @@ result 状态并返回 0；不会拿 build/hook 日志代替仿真结论。</p>
 </tr>
 <tr>
 <td>运行目录</td>
-<td><code>$DV_TMP/&lt;dtb-key&gt;/&lt;rules-key&gt;/&lt;test-key&gt;/</code></td>
+<td><code>$SIM_TMP/&lt;dtb-key&gt;/&lt;rules-key&gt;/&lt;test-key&gt;/</code></td>
 </tr>
 </tbody>
 </table>

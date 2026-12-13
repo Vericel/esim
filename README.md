@@ -18,20 +18,20 @@ onelogg 0.1.4 对应 [v0.1.4](https://github.com/BottiCelle/onelog/releases/tag/
 ## 基础用法
 
 ```bash
-export DV_HOME=/proj/aaa/dv
-export DV_TMP=/proj/aaa/dv_tmp
+export DV_HOME=/proj/aaa/dv  # 可选，默认使用当前目录
+export SIM_TMP=/proj/aaa/sim_tmp  # 可选，默认使用 ${PROJ_DIR:-$PWD}/sim_tmp
 
 esim xxx.yyy:func.smoke
 esim xxx.yyy:func.smoke -f coverage -r "+ntb_random_seed=17"
 esim xxx.yyy:func.smoke -a run -r "+UVM_VERBOSITY=UVM_HIGH"
-esim check /proj/aaa/dv_tmp/xxx.yyy/default/func.smoke
+esim check /proj/aaa/sim_tmp/xxx.yyy/default/func.smoke
 
 ff /aaa/bbb/testbench.f
 ff /aaa/bbb/testbench.f -o testbench.f -d MACRO_1 MACRO_2
 ```
 
 `esim` 从 TC 和 Rules YAML 合成 Effective TC，在
-`$DV_TMP/<dtb>/<rules>/<test>/` 内执行 ff→build→run，并保存
+`$SIM_TMP/<dtb>/<rules>/<test>/` 内执行 ff→build→run，并保存
 `tc.yaml`、`rules.yaml`、`result.yaml`、完整日志及合并后的 waiver。
 当 `-b/-e/-r` 的值以 `-` 开头时，可直接作为后一个已引用的
 shell 参数传入，也可使用 `-b='-full64 -debug_access+all'` 形式。

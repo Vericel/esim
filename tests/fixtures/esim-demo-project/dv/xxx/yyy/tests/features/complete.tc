@@ -12,19 +12,19 @@ ff:
   args:
     - -d COMPLETE_TC_ENTRY
   hooks:
-    before:
-      - echo "yyy testcase-entry ff before"
-    after:
-      - echo "yyy testcase-entry ff after"
+    pre:
+      - echo "yyy testcase-entry ff pre"
+    post:
+      - echo "yyy testcase-entry ff post"
 
 build:
   args:
     - +define+COMPLETE_TC
   hooks:
-    before:
-      - echo "yyy testcase-entry build before"
-    after:
-      - echo "yyy testcase-entry build after"
+    pre:
+      - echo "yyy testcase-entry build pre"
+    post:
+      - echo "yyy testcase-entry build post"
     continue_on_error: true
 
 run:
@@ -32,7 +32,7 @@ run:
     - +ntb_random_seed=$ESIM_DEMO_SEED
     - +ESIM_DEMO_CASE=complete
   hooks:
-    before:
-      - echo "yyy testcase-entry run before"
-    after:
-      - echo "yyy testcase-entry run after"
+    pre:
+      - echo "yyy testcase-entry run pre"
+    post:
+      - echo "yyy testcase-entry run post"

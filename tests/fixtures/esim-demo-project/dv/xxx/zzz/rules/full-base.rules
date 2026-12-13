@@ -13,28 +13,28 @@ ff:
   args:
     - -d COMPLETE_ZZZ_BASE
   hooks:
-    after:
+    post:
       - echo "zzz ff post-processing complete"
 
 build:
   hooks:
-    before:
+    pre:
       - echo "zzz build setup complete"
-    after:
+    post:
       - echo "zzz build post-processing complete"
   analyze:
     args:
       - -full64 -sverilog
     hooks:
-      before:
+      pre:
         - echo "zzz analyze setup complete"
-      after:
+      post:
         - echo "zzz analyze post-processing complete"
   elaborate:
     args:
       - -full64 top_tb
     hooks:
-      before:
+      pre:
         - echo "zzz elaborate setup complete"
-      after:
+      post:
         - echo "zzz elaborate post-processing complete"

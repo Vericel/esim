@@ -50,11 +50,13 @@ ff --help
 
 ```bash
 export DV_HOME=/proj/aaa/dv
-export DV_TMP=/proj/aaa/dv_tmp
+export SIM_TMP=/proj/aaa/sim_tmp
 ```
 
-- `$DV_HOME` 是 TC、Rules、环境脚本和 testbench 的项目根。
-- `$DV_TMP` 是仿真目录根，运行时产物不会写回源码目录。
+- `$DV_HOME` 是 TC、Rules、环境脚本和 testbench 的项目根。若 `DV_HOME` 未设置或为空，`esim` 和 `esim check` 使用启动时的当前目录作为 `DV_HOME`，并打印一条包含该绝对路径的 WARNING。该值也用于配置展开、FF、hooks 和仿真工具。 例如在包含 `top/` 的 `dv/` 目录内可直接执行 `esim top:func.demo`。
+- 仿真目录根可选。优先使用非空的 `SIM_TMP`。当它未设置或为空时，esim 打印一条 WARNING，指出实际使用的仿真根目录。若 `PROJ_DIR` 非空，使用 `$PROJ_DIR/sim_tmp`，否则使用启动 esim 时工作目录下的 `sim_tmp`。
+
+下文路径中的 `$SIM_TMP` 表示实际使用的根目录。回退不会设置调用方 Shell 的环境变量。
 
 ### 项目目录 {#project-layout}
 
@@ -104,7 +106,7 @@ esim /proj/aaa/dv/xxx/yyy/tests/func/smoke.tc \
 检查：
 
 ```bash
-cat "$DV_TMP/xxx.yyy/default/func.smoke/result.yaml"
+cat "$SIM_TMP/xxx.yyy/default/func.smoke/result.yaml"
 ```
 
 ## 第二章 选择器与配置模型 {#selectors-and-configuration}
@@ -212,7 +214,7 @@ include:
 → CLI 阶段参数
 ```
 
-phase args 和 before/after 命令列表依次追加并保留重复；tags 追加后稳定去重；
+phase args 和 pre/post 命令列表依次追加并保留重复；tags 追加后稳定去重；
 phase 的 `hooks.continue_on_error` 由后层显式值覆盖，缺省为 `false`。
 
 ## 第三章 仿真流程 {#simulation-flow}
@@ -240,7 +242,7 @@ build:
   args:
     - -full64 -sverilog -top top_tb
   hooks:
-    after:
+    post:
       - python $DV_HOME/xxx/yyy/tb/check_build.py
 
 run:
@@ -279,7 +281,7 @@ flow: three-step
 
 build:
   hooks:
-    before:
+    pre:
       - echo build-ready
   analyze:
     args:
@@ -296,10 +298,10 @@ run:
 three-step 不允许直接 `build.args`。执行顺序固定为：
 
 ```text
-build.before
-→ analyze.before → analyze → analyze log check → analyze.after
-→ elaborate.before → elaborate → elaborate log check → elaborate.after
-→ build.after
+build.pre
+→ analyze.pre → analyze → analyze log check → analyze.post
+→ elaborate.pre → elaborate → elaborate log check → elaborate.post
+→ build.post
 ```
 
 任一用户 hook、主命令或日志检查失败都会截断其后用户节点；esim 自身的
@@ -336,22 +338,23 @@ ff、two-step build、three-step 外层 build、analyze、elaborate 和 run 均�
 ```yaml
 run:
   hooks:
-    before:
+    pre:
       - source $DV_HOME/xxx/yyy/env/setup.sh && echo ready
       - csh -f -c 'source setup.csh; ./prepare.csh'
-    after:
+    post:
       - python post_process.py --mode check
     continue_on_error: false
 ```
 
 - `hooks` 是可选 mapping，空 mapping 合法。
-- `before`/`after` 必须是字符串列表，不能使用标量简写。
+- 同一 hooks 节点中，同一时机只能配置一个字段名，重复指定新旧名称会报错。
+- `pre`/`post` 必须是字符串列表，不能使用标量简写。
 - 每条 command 必须是非空单行字符串。
 - 每条 command 在仿真目录中由独立的
   `/bin/bash -o pipefail -c <command>` 执行。
 - 同一 hook 的 commands 不共享 `cd`、export 或 shell function。
 - 需要 csh/zsh 时在 command 中显式调用，或执行带 shebang 的脚本。
-- phase 级 `continue_on_error: true` 同时作用于 before/after，只会继续当前列表的剩余命令；hook 最终仍失败，
+- phase 级 `continue_on_error: true` 同时作用于 pre/post，只会继续当前列表的剩余命令；hook 最终仍失败，
   不进入后续节点。Command failure 不能被 waiver 放过。
 - 合并后没有 command 的 hook 不执行，也不产生空日志。
 
@@ -362,13 +365,13 @@ run:
 目标目录固定为：
 
 ```text
-$DV_TMP/<dotted-dtb-key>/<rules-file-stem>/<dotted-test-key>/
+$SIM_TMP/<dotted-dtb-key>/<rules-file-stem>/<dotted-test-key>/
 ```
 
 例如：
 
 ```text
-$DV_TMP/xxx.yyy/default/func.smoke/
+$SIM_TMP/xxx.yyy/default/func.smoke/
 ```
 
 所有命令都以该目录为工作目录。YAML 不能覆盖 cwd；args/commands 中的相对
@@ -447,7 +450,7 @@ build artifact 固定为 `simv` 及其关联目录。用户 args 中出现会覆
 | three-step analyze | `vlogan.log` |
 | two-step build / three-step elaborate | `vcs.log` |
 | run | `simv.log` |
-| hook before / after | `pre_<phase>.log` / `post_<phase>.log` |
+| hook pre / post | `pre_<phase>.log` / `post_<phase>.log` |
 
 同一 hook 的 commands 依次写入同一日志。受管日志每次覆盖、不追加；没有
 执行的 hook 不生成空日志。
@@ -506,7 +509,7 @@ pre_<phase>.log  post_<phase>.log
 更新 waiver 后可以只重判既有仿真主日志：
 
 ```bash
-esim check /proj/aaa/dv_tmp/xxx.yyy/default/func.smoke
+esim check /proj/aaa/sim_tmp/xxx.yyy/default/func.smoke
 ```
 
 `check` 获取同一把锁，重新读取快照、合并 waiver，并且只重检 adapter 指定
@@ -566,7 +569,7 @@ result 状态并返回 0；不会拿 build/hook 日志代替仿真结论。
 | TC | `$DV_HOME/<dtb>/tests/**/*.tc|yaml` |
 | Rules | `$DV_HOME/<dtb>/rules/*.rules|yaml` 或 `dtb_common/rules/` |
 | waiver | 两层 `rules/waive.txt`、`exclude.txt` |
-| 运行目录 | `$DV_TMP/<dtb-key>/<rules-key>/<test-key>/` |
+| 运行目录 | `$SIM_TMP/<dtb-key>/<rules-key>/<test-key>/` |
 
 filelist 规则见 [ff User Guide](ff-user-guide.md)。`.tc`/`.rules` 的 VS Code 和
 Vim/gVim 文件关联见 [编辑器支持](../../tools/editors/README.md)。

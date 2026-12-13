@@ -5,6 +5,10 @@
 ## Unreleased
 
 ### Changed
+- Hook 字段统一为 `pre` / `post`，兼容读取 `before` / `after`，同一时机混用新旧字段会报错。
+- `DV_HOME` 缺失或为空时默认使用当前目录并打印警告。
+- `SIM_TMP` 缺失或为空时发出警告，回退到 `$PROJ_DIR/sim_tmp` 或当前目录下的 `sim_tmp`。
+- 仿真工作目录根环境变量由 `DV_TMP` 更名为 `SIM_TMP`，目录布局保持不变。
 - 独立 ff 默认以 INFO 打印 filelist 读取、嵌套展开和源码路径解析过程。
 
 - 日志运行依赖迁移到带 PEP 561 内联类型的

@@ -37,8 +37,7 @@ class WorkspaceLayout:
     simv_log: Path
 
     def hook_log(self, phase: str, timing: str) -> Path:
-        prefix = "pre" if timing == "before" else "post"
-        return self.directory / f"{prefix}_{phase}.log"
+        return self.directory / f"{timing}_{phase}.log"
 
     @classmethod
     def for_directory(cls, directory: Path) -> WorkspaceLayout:

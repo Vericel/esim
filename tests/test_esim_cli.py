@@ -14,16 +14,18 @@ from esim.cli import main
 def test_cli_maps_a_controlled_input_error_to_exit_two(
     monkeypatch,
     capsys,
+    tmp_path: Path,
 ) -> None:
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("DV_HOME", raising=False)
-    monkeypatch.delenv("DV_TMP", raising=False)
+    monkeypatch.delenv("SIM_TMP", raising=False)
 
     returncode = main(["xxx.yyy:func.smoke"])
 
     captured = capsys.readouterr()
     assert returncode == 2
-    assert "required environment variable is not set" in captured.err
-    assert "variable: DV_HOME" in captured.err
+    assert f"WARNING: DV_HOME is unset or empty, using {tmp_path}" in captured.err
+    assert "TC selector did not match" in captured.err
     assert "Traceback" not in captured.err
 
 
@@ -32,7 +34,7 @@ def test_cli_rejects_phase_arguments_that_do_not_belong_to_the_action(
     capsys,
 ) -> None:
     monkeypatch.delenv("DV_HOME", raising=False)
-    monkeypatch.delenv("DV_TMP", raising=False)
+    monkeypatch.delenv("SIM_TMP", raising=False)
 
     returncode = main(["xxx.yyy:func.smoke", "-a", "run", "-b", "-full64"])
 
@@ -64,12 +66,12 @@ def test_real_cli_runs_the_demo_through_the_vcs_process_boundary(
         encoding="utf-8",
     )
     vcs.chmod(0o755)
-    dv_tmp = tmp_path / "runs"
+    sim_tmp = tmp_path / "runs"
     environment = dict(os.environ)
     environment.update(
         {
             "DV_HOME": str(project / "dv"),
-            "DV_TMP": str(dv_tmp),
+            "SIM_TMP": str(sim_tmp),
             "PATH": f"{bin_directory}:{environment['PATH']}",
             "PYTHONPATH": str(Path(__file__).parents[1] / "src"),
         }
@@ -93,7 +95,7 @@ def test_real_cli_runs_the_demo_through_the_vcs_process_boundary(
     )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    simulation_directory = dv_tmp / "xxx.yyy/default/func.smoke"
+    simulation_directory = sim_tmp / "xxx.yyy/default/func.smoke"
     result = yaml.safe_load(
         (simulation_directory / "result.yaml").read_text(encoding="utf-8")
     )

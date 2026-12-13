@@ -17,6 +17,6 @@ build:
   args:
     - -full64
   hooks:
-    before:
-      - echo "yyy rules-left build before"
+    pre:
+      - echo "yyy rules-left build pre"
     continue_on_error: true

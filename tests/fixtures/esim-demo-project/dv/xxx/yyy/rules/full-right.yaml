@@ -17,5 +17,5 @@ build:
   args:
     - -sverilog
   hooks:
-    after:
-      - echo "yyy rules-right build after"
+    post:
+      - echo "yyy rules-right build post"
