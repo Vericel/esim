@@ -219,6 +219,22 @@ phase 的 `hooks.continue_on_error` 由后层显式值覆盖，缺省为 `false`
 
 ## 第三章 仿真流程 {#simulation-flow}
 
+### 终端输出 {#terminal-output}
+
+每次完整运行、keep 或单阶段执行都会在仿真目录重新生成 `esim.log`，只记录 esim 自身的日志消息。工具与 hook 输出分别保存在各阶段日志中。同一 hook 组的多条 shell 命令按执行顺序合并标准输出和错误输出。`esim check` 向 `esim.log` 追加本次记录，文件缺失时自动创建。日志在锁定并准备好仿真目录后开始记录，包括此后发生的配置错误。
+
+默认运行时，esim 在每个实际执行的工具和非空 hook 组开始时用 NOTE 打印 `[阶段名] Phase Start`。成功时用 NOTE 打印 `[阶段名] Phase Complete`，命令失败或日志检查未通过时用 ERROR 打印 `[阶段名] Phase Aborted`。每条阶段标记都显示 `[HH:MM:SS]` 时间戳，同一秒内也完整显示。相邻阶段之间空一行。
+工具和 hook 的标准输出与错误输出在收到时原样显示，工具内部缓冲可能延迟显示。
+FF 默认以 INFO 显示输入文件、filelist 读取与嵌套展开、源码路径解析和展平结果。
+每条 Phase Complete 或 Phase Aborted 后先用 INFO 打印该阶段的实际耗时（如 `[BUILD.PRE] Elapsed Time: 1.234 s`，包含等待时间），再用 INFO 显示该阶段日志的绝对路径，例如 `[BUILD.PRE] Log: /path/to/pre_build.log`，再空一行进入下一阶段。失败时仍显示当前阶段的结束标记，跳过的阶段没有标记。
+esim 和 `esim check` 在结果行前显示字符画，彩色终端中 PASS 为绿色，FAIL 为红色。路径下方依次显示提交时间（`Submission Time`）、完成时间（`Completion Time`）和总耗时（`Total Elapsed Time`），并以 INFO 级别写入 `esim.log`。前两项采用本地时间 `YYYY-MM-DD HH:MM:SS`，总耗时以秒为单位，保留三位小数，包含配置准备和阶段间等待。`esim check` 不打印这三项。PASS 字符画下方用 `Path: <仿真目录>` 显示路径。NOT_RUN 不显示字符画，保留原有状态行。
+
+FAIL 字符画下方依次显示 First Error、仿真目录绝对路径（Path）和失败阶段日志绝对路径（Log）。首条未豁免的错误附带日志行号和缩进的上下文，最多显示 12 行。若命令失败但未匹配到错误，显示 FF 诊断或命令退出码。
+
+esim 和 `esim check` 默认隐藏 Log Summary，仅在使用 `--debug` 时在末尾打印一次 Log Summary，统计 onelog 各级别消息。直接转发的工具和 hook 输出不计入汇总。
+
+安装时需要 `onelogg>=0.1.4,<0.2`。
+
 ### two-step 配置 {#two-step}
 
 Rules 示例：
@@ -446,6 +462,7 @@ build artifact 固定为 `simv` 及其关联目录。用户 args 中出现会覆
 
 | 节点 | 日志 |
 |---|---|
+| esim 自身 | `esim.log` |
 | ff | `ff.log` |
 | three-step analyze | `vlogan.log` |
 | two-step build / three-step elaborate | `vcs.log` |
@@ -500,7 +517,7 @@ CLI 入口文件 stem，不读取源 YAML 的 name。
 ```text
 rules.yaml  tc.yaml  result.yaml
 waive.txt  exclude.txt
-flattened.f  ff.log  vcs.log  vlogan.log  simv.log
+esim.log  flattened.f  ff.log  vcs.log  vlogan.log  simv.log
 pre_<phase>.log  post_<phase>.log
 ```
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import cast
 
@@ -49,10 +50,12 @@ class EsimApplication:
         log_policy: LogPolicy,
         simulators: SimulatorRegistry,
         warning: Callable[[str], None] | None = None,
+        run_log: Callable[[Path, str], AbstractContextManager[None]] | None = None,
     ) -> None:
         self._environment = dict(environment)
         if not self._environment.get("DV_HOME"):
             self._environment["DV_HOME"] = str(configuration.dv_home)
+        self._run_log = run_log
         self._configuration = configuration
         self._workspaces = workspaces
         self._execution = execution
@@ -65,7 +68,12 @@ class EsimApplication:
         if located.fallback_root is not None:
             self._warning(f"SIM_TMP is unset or empty, using {located.fallback_root}")
         mode = self._workspace_mode(request)
-        with self._workspaces.open(located.identity, mode) as workspace:
+        with (
+            self._workspaces.open(located.identity, mode) as workspace,
+            self._run_log(workspace.layout.directory / "esim.log", request.action.value)
+            if self._run_log
+            else nullcontext(),
+        ):
             cached_state = (
                 workspace.load_cached_state()
                 if request.action is not Action.FULL
@@ -188,7 +196,12 @@ class EsimApplication:
             test_key="check",
             directory=directory,
         )
-        with self._workspaces.open(identity, WorkspaceMode.CHECK) as workspace:
+        with (
+            self._workspaces.open(identity, WorkspaceMode.CHECK) as workspace,
+            self._run_log(directory / "esim.log", "check")
+            if self._run_log
+            else nullcontext(),
+        ):
             cached = workspace.load_cached_state()
             testcase = decode_mapping(cached.tc_yaml, "cached tc.yaml", InputError)
             result = decode_mapping(
