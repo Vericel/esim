@@ -15,6 +15,7 @@ from esim.model import SimulationIdentity
 
 
 class WorkspaceMode(Enum):
+    NEW = "new"
     CLEAN = "clean"
     KEEP = "keep"
     ACTION = "action"
@@ -203,6 +204,9 @@ class WorkspaceManager:
                 "simulation directory path is not a directory\n"
                 f"  directory: {layout.directory}"
             )
+        if mode is WorkspaceMode.NEW:
+            layout.directory.mkdir()
+            return
         if mode is WorkspaceMode.CLEAN:
             if layout.directory.exists():
                 shutil.rmtree(layout.directory)

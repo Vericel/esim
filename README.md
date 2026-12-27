@@ -39,6 +39,9 @@ ff /aaa/bbb/testbench.f -o testbench.f -d MACRO_1 MACRO_2
 当 `-b/-e/-r` 的值以 `-` 开头时，可直接作为后一个已引用的
 shell 参数传入，也可使用 `-b='-full64 -debug_access+all'` 形式。
 
+[用例回归](docs/user/esim-user-guide.md#用例回归-regression)支持逐次完整执行和分组复用编译。
+每批结果保存在 `$SIM_TMP/regr_YYYY__HH_MM__SS_cc/`，例如 `build_aaa/` 与 `xxx.yyy:func.smoke/` 同级。
+
 需要编写复杂 TC 或查看 two-step TC 全部受支持字段时，可参考
 [`complete.tc`](tests/fixtures/esim-demo-project/dv/xxx/yyy/tests/features/complete.tc)。
 `complete.yaml` 是指向该文件的兼容符号链接。

@@ -187,7 +187,7 @@ class EsimApplication:
                 case, compiled=self._configuration.with_seed(case.compiled, seed)
             )
         with (
-            self._workspaces.open(identity, WorkspaceMode.CLEAN) as workspace,
+            self._workspaces.open(identity, WorkspaceMode.NEW) as workspace,
             self._run_log(directory / "esim.log", action.value)
             if self._run_log
             else nullcontext(),

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import os
 import random
-import tempfile
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -21,6 +21,11 @@ class Case:
     rules: str
     repeat: int
     resolved: ResolvedCase
+
+    @property
+    def qualified_name(self) -> str:
+        identity = self.resolved.located.identity
+        return f"{identity.dtb_key}:{identity.test_key}"
 
 
 def _key(config: ResolvedRules) -> tuple[object, ...]:
@@ -189,7 +194,11 @@ def _parse(
 
 
 def regression(
-    app: EsimApplication, source: Path, output: Path | None, override: str | None
+    app: EsimApplication,
+    source: Path,
+    output: Path | None,
+    override: str | None,
+    submission: datetime,
 ) -> int:
     try:
         if override is not None and not override.strip():
@@ -200,38 +209,64 @@ def regression(
                 raise InputError("--generate requires list mode")
             _generate(source, output, [case for _, case in runs])
             return 0
-        return _execute(app, builds, runs)
+        return _execute(app, builds, runs, submission)
     except (OSError, UnicodeError, yaml.YAMLError) as error:
         raise InputError(f"{source}: {error}") from error
 
 
 def _execute(
-    app: EsimApplication, builds: dict[str, Case], runs: list[tuple[str, Case]]
+    app: EsimApplication,
+    builds: dict[str, Case],
+    runs: list[tuple[str, Case]],
+    submission: datetime,
 ) -> int:
     total = sum(case.repeat for _, case in runs)
     if total > 2**31 - 1:
         raise InputError("too many runs for distinct VCS seeds")
+    build_names: dict[str, str] = {}
+    for name in builds:
+        if name in {".", ".."} or any(char in name for char in "/\\:"):
+            raise InputError(f"unsafe build name: {name}")
+        build_names[name] = name if name.startswith("build_") else f"build_{name}"
+    if len(set(build_names.values())) != len(build_names):
+        raise InputError("build names must map to distinct directories")
     rng = random.SystemRandom()
     seeds: set[int] = set()
     parent = app.regression_root()
     parent.mkdir(parents=True, exist_ok=True)
-    root = Path(tempfile.mkdtemp(prefix="regr-", dir=parent))
+    base = f"regr_{submission:%Y__%H_%M__%S}_{submission.microsecond // 10_000:02d}"
+    root = parent / base
+    number = 1
+    while True:
+        try:
+            root.mkdir(mode=0o700)
+            break
+        except FileExistsError:
+            number += 1
+            root = parent / f"{base}_{number}"
     print(f"Regression: {root}")
     artifacts: dict[str, BuildArtifacts] = {}
-    for index, (name, case) in enumerate(builds.items(), 1):
-        directory = root / f"build_{index:03d}"
+    for name, case in builds.items():
+        directory = root / build_names[name]
         outcome = app.run_case(case.resolved, directory, Action.BUILD)
         if outcome.status is not RunStatus.FAIL:
             artifacts[name] = BuildArtifacts.capture(directory)
         print(f"{name}: {'OK' if name in artifacts else 'FAIL'} {directory}")
+    reserved = {case.qualified_name for _, case in runs}
+    counts: dict[str, int] = {}
     index = passed = 0
     for name, case in runs:
         for _ in range(case.repeat):
             index += 1
-            directory = root / f"run_{index:06d}"
             if builds and name not in artifacts:
                 print(f"SKIP {index} {case.tc}: {name} failed")
                 continue
+            tc = case.qualified_name
+            occurrence = counts.get(tc, 0) + 1
+            while occurrence > 1 and f"{tc}_{occurrence}" in reserved:
+                occurrence += 1
+            counts[tc] = occurrence
+            directory = root / (tc if occurrence == 1 else f"{tc}_{occurrence}")
             seed = rng.randrange(1, 2**31)
             while seed in seeds:
                 seed = rng.randrange(1, 2**31)

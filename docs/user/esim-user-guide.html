@@ -540,7 +540,8 @@ esim grouped.regr
 <p>前两条命令分别执行 11 次完整流程。<code>repeat</code> 必须是正整数，默认 1。
 列表、分离模式和生成模式都先使用命令行 <code>-f</code>，其次使用文件中的 <code>rules</code>，
 最后查找 <code>default</code>（优先 <code>default.rules</code>）。被覆盖的 Rules 不会加载。</p>
-<p><code>-g</code> 或 <code>--generate</code> 只分析列表并输出分组摘要，不执行工具或抽取种子。
+<p><code>-g</code> 或 <code>--generate</code> 只分析列表并输出分组摘要，不创建批次目录、不执行工具或抽取种子。
+生成文件写入实际生效的 Rules。
 输出必须与输入是不同文件，注意链接及文件系统的大小写规则。
 只有 Rules 入口、simulator、flow、filelist、ff 和合并后的编译、展开配置
 （含参数顺序和 hooks）一致才共享编译。run 参数、seed、日志、waiver 和次数
@@ -556,18 +557,37 @@ esim grouped.regr
 </code></pre>
 </div>
 <p>第四条命令按生成文件中的 coverage 编译一次，依次仿真 11 次。
+如执行 <code>esim grouped.regr -f it</code>，所有编译组及其运行项都改用 <code>it</code>，并重新校验编译兼容性。
 单组可省略 <code>name</code> 和运行项的 <code>build</code>。多组须有唯一名称并显式引用。
 编译项可只写 <code>{rules: coverage}</code>，此时运行 TC 不能改变 Rules 的编译配置。
 运行项继承组 Rules。输入错误或配置已不兼容时退出 2，修正后从原列表重新生成。
 编译失败只跳过依赖该组的运行。全部通过退出 0，执行失败退出 1。</p>
-<p>每次回归在 <code>$SIM_TMP/regr-*/</code> 下创建独立目录，分组编译写入 <code>build_001/</code> 等，
-各次运行写入 <code>run_000001/</code> 等。随机种子在同次回归内不重复，覆盖原有
+<p>回归只接受 <code>-f</code>、<code>-g/--generate</code> 和 <code>--debug</code>。两种运行模式都使用整批的本地提交时间（与日志中的 <code>Submission Time</code> 同源）。
+批次目录直接建在 <code>$SIM_TMP</code> 下。变量为空或未设置时使用 <code>${PROJ_DIR:-$PWD}/sim_tmp</code>。
+目录格式为 <code>regr_YYYY__HH_MM__SS_cc</code>，不含月日。<code>cc</code> 截取秒的小数前两位，不足两位补零。
+例如 2026 年 19:25:22.109 提交，编译组名为 <code>aaa</code>，重复两次的目录如下。</p>
+<div class="highlight language-text">
+<div class="code-toolbar"><span class="code-language">Text</span></div>
+<pre><code>$SIM_TMP/regr_2026__19_25__22_10/
+├── build_aaa/
+├── xxx.yyy:func.smoke/
+└── xxx.yyy:func.smoke_2/
+</code></pre>
+</div>
+<p>批次目录原子创建，重名依次追加 <code>_2</code>、<code>_3</code>，不会清理旧批次。
+只有分离模式有编译目录。组名已有 <code>build_</code> 前缀时直接使用，如 <code>build_001</code>。
+组名不能含路径分隔符或冒号，不能为 <code>.</code>、<code>..</code>，加前缀后也不能重名。
+运行目录使用解析后的完整 TC 名，短名和绝对路径都转换为 <code>dtb:test</code>。
+同名运行跨组统一编号，首次不加后缀，重复时跳过其他 TC 的原名。
+例如存在 <code>func.smoke_2</code> 时，第二次 <code>func.smoke</code> 使用 <code>func.smoke_3</code> 后缀形式。
+列表模式在含冒号的目录内用 <code>vcs -o simv</code> 编译，避免 VCS 拒绝带冒号的输出参数。</p>
+<p>随机种子在同次回归内不重复，覆盖原有
 <code>+ntb_random_seed</code> 或 <code>+ntb_random_seed_automatic</code>。复现时查看对应
 <code>result.yaml</code> 的 <code>seed</code> 和 run 命令，在相同环境和产物下使用相同参数。
-日志和输入快照保存在该次运行目录。</p>
+日志和输入快照保存在该次运行目录。终端逐次显示结果、种子和目录，最后显示通过数与总数。</p>
 <p>分离模式在每组编译成功后记录构建目录的顶层条目。仿真直接调用组内的
 <code>simv</code>。当次运行和后处理都结束后，即使运行失败，esim 也会在已创建的
-运行目录中逐项补上相对软链接，例如 <code>simv -&gt; ../build_001/simv</code>。
+运行目录中逐项补上相对软链接，例如 <code>simv -&gt; ../build_aaa/simv</code>。
 链接包括 <code>flattened.f</code>、编译日志、<code>simv.daidir/</code>、三步流的 <code>vlogan.log</code>
 和构建阶段 hook 创建的文件及目录。运行期间的 hook 看不到这些补链。</p>
 <p>配置、结果、waiver、运行日志、<code>esim.log</code>、当次生成的波形和 Verdi 启动脚本保留在本地。若运行产生同名条目，
@@ -922,7 +942,7 @@ cleanup 仍会保存结果和释放资源。</p>
 <div class="chapter-sections">
 <section id="simulation-directory">
 <h3>仿真目录与锁</h3>
-<p>目标目录固定为：</p>
+<p>单个 TC 的目标目录如下。批量运行的目录见第一章「用例回归」。</p>
 <div class="highlight language-text">
 <div class="code-toolbar"><span class="code-language">Text</span></div>
 <pre><code>$SIM_TMP/&lt;dotted-dtb-key&gt;/&lt;rules-file-stem&gt;/&lt;dotted-test-key&gt;/
@@ -998,6 +1018,7 @@ vcs &lt;merged-elaborate-argv&gt; -o &lt;absolute-simv&gt; \
 </code></pre>
 </div>
 <p>esim 在进程内调用共享 ff engine，固定生成 <code>flattened.f</code> 和 <code>ff.log</code>。VCS
+若当前目录名含冒号，编译或展开使用当前工作目录下的 <code>-o simv</code>。
 build artifact 固定为 <code>simv</code> 及其关联目录。用户 args 中出现会覆盖受管输入、
 输出或日志的 <code>-f/-o/-l</code> 时执行前退出 2。</p>
 </section>
@@ -1130,6 +1151,15 @@ esim xxx.yyy:func.smoke -a run -d
 <p>请确保 <code>verdi</code> 在 PATH 中。只有 <code>runverdi</code> 要求编译生成带 KDB 的 <code>simv.daidir</code>。如需波形请按测试平台要求开启 FSDB dump。
 esim 默认不加 <code>-kdb</code>。需要时可在 two-step 使用 <code>-b &quot;-kdb&quot;</code>，
 在 three-step 使用 <code>-b &quot;-kdb&quot; -e &quot;-kdb&quot;</code>。已有 Rules 提供该参数时无需重复添加。</p>
+<p>回归时，在 Rules 或 TC 的 <code>run.args</code> 中添加 <code>+dump</code> 来请求波形，在 Rules 中配置所需的 <code>-kdb</code>。
+分离模式请等运行和后处理结束，<code>simv.daidir</code> 软链接就绪后再从对应运行目录启动 Verdi。例如：</p>
+<div class="highlight language-bash">
+<div class="code-toolbar"><span class="code-language">Bash</span></div>
+<pre><code><span class="syntax-command">cd</span> <span class="syntax-string">&quot;</span><span class="syntax-variable">$SIM_TMP</span><span class="syntax-string">/regr_2026__19_25__22_10/xxx.yyy:func.smoke</span><span class="syntax-string">&quot;</span>
+./runverdi     <span class="syntax-comment"># 加载设计和本次波形
+</span><span class="syntax-comment"># 或执行 ./startverdi 只查看本次波形
+</span></code></pre>
+</div>
 <p>完整运行、<code>--keep</code> 和 <code>-a run</code> 都会在 simv 返回后、run.post 前更新脚本，
 包括仿真 FAIL 的情况。两个脚本都用 <code>-ssf</code> 加载本次仿真在目录顶层
 新增或修改的所有普通 <code>*.fsdb</code> 文件，按文件名排序，跳过未变化的旧文件。
@@ -1286,7 +1316,15 @@ result 状态并返回 0；不会拿 build/hook 日志代替仿真结论。</p>
 <td>两层 <code>rules/waive.txt</code>、<code>exclude.txt</code></td>
 </tr>
 <tr>
-<td>运行目录</td>
+<td>生成分组</td>
+<td><code>esim aaa.regr -f coverage -g grouped.regr</code></td>
+</tr>
+<tr>
+<td>回归运行目录</td>
+<td><code>$SIM_TMP/regr_YYYY__HH_MM__SS_cc/&lt;dtb-key&gt;:&lt;test-key&gt;/</code></td>
+</tr>
+<tr>
+<td>单跑目录</td>
 <td><code>$SIM_TMP/&lt;dtb-key&gt;/&lt;rules-key&gt;/&lt;test-key&gt;/</code></td>
 </tr>
 </tbody>

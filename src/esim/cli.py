@@ -9,6 +9,7 @@ import time
 import traceback
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
+from datetime import datetime
 from itertools import islice
 from pathlib import Path
 from typing import cast
@@ -121,10 +122,13 @@ def _warning(message: str) -> None:
 
 
 def _application(
-    environment: Mapping[str, str], debug: bool, timing: dict[str, str]
+    environment: Mapping[str, str],
+    debug: bool,
+    timing: dict[str, str],
+    submission: datetime,
 ) -> EsimApplication:
     started_at = time.perf_counter()
-    submitted_at = time.strftime("%Y-%m-%d %H:%M:%S")
+    submitted_at = submission.strftime("%Y-%m-%d %H:%M:%S")
     log = get_logger(
         __name__,
         level=logging.DEBUG if debug else logging.INFO,
@@ -135,10 +139,9 @@ def _application(
 
     @contextmanager
     def run_log(path: Path, action: str) -> Generator[None, None, None]:
-        nonlocal started_at, submitted_at
+        nonlocal started_at
         if timing:
             started_at = time.perf_counter()
-            submitted_at = time.strftime("%Y-%m-%d %H:%M:%S")
         if action == "check":
             if path.is_symlink():
                 raise InputError(f"cannot append to a symlink: {path}")
@@ -301,8 +304,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         parsed = _run_parser().parse_args(_normalize_phase_options(arguments))
         debug = cast(bool, parsed.debug)
     try:
+        seconds, nanos = divmod(time.time_ns(), 1_000_000_000)
+        submission = datetime.fromtimestamp(seconds).replace(microsecond=nanos // 1000)
         if check_mode:
-            application = _application(dict(os.environ), debug, timing)
+            application = _application(dict(os.environ), debug, timing, submission)
             outcome = application.check(cast(Path, parsed.simulation_directory))
         else:
             action_value = cast(str | None, parsed.action)
@@ -316,7 +321,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise InputError(
                     "build action does not accept -r or -d phase arguments"
                 )
-            application = _application(dict(os.environ), debug, timing)
+            application = _application(dict(os.environ), debug, timing, submission)
             if parsed.tc.endswith(".regr") and ":" not in parsed.tc:
                 if any(
                     (action_value, parsed.keep, build_args, elaborate_args, run_args)
@@ -325,7 +330,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "regression accepts only -f, -g/--generate and --debug"
                     )
                 return regression(
-                    application, Path(parsed.tc), parsed.generate, parsed.rules
+                    application,
+                    Path(parsed.tc),
+                    parsed.generate,
+                    parsed.rules,
+                    submission,
                 )
             if parsed.generate is not None:
                 raise InputError("--generate requires a .regr list")

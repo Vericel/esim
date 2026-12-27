@@ -132,7 +132,8 @@ esim grouped.regr
 列表、分离模式和生成模式都先使用命令行 `-f`，其次使用文件中的 `rules`，
 最后查找 `default`（优先 `default.rules`）。被覆盖的 Rules 不会加载。
 
-`-g` 或 `--generate` 只分析列表并输出分组摘要，不执行工具或抽取种子。
+`-g` 或 `--generate` 只分析列表并输出分组摘要，不创建批次目录、不执行工具或抽取种子。
+生成文件写入实际生效的 Rules。
 输出必须与输入是不同文件，注意链接及文件系统的大小写规则。
 只有 Rules 入口、simulator、flow、filelist、ff 和合并后的编译、展开配置
 （含参数顺序和 hooks）一致才共享编译。run 参数、seed、日志、waiver 和次数
@@ -148,20 +149,40 @@ regr:
 ```
 
 第四条命令按生成文件中的 coverage 编译一次，依次仿真 11 次。
+如执行 `esim grouped.regr -f it`，所有编译组及其运行项都改用 `it`，并重新校验编译兼容性。
 单组可省略 `name` 和运行项的 `build`。多组须有唯一名称并显式引用。
 编译项可只写 `{rules: coverage}`，此时运行 TC 不能改变 Rules 的编译配置。
 运行项继承组 Rules。输入错误或配置已不兼容时退出 2，修正后从原列表重新生成。
 编译失败只跳过依赖该组的运行。全部通过退出 0，执行失败退出 1。
 
-每次回归在 `$SIM_TMP/regr-*/` 下创建独立目录，分组编译写入 `build_001/` 等，
-各次运行写入 `run_000001/` 等。随机种子在同次回归内不重复，覆盖原有
+回归只接受 `-f`、`-g/--generate` 和 `--debug`。两种运行模式都使用整批的本地提交时间（与日志中的 `Submission Time` 同源）。
+批次目录直接建在 `$SIM_TMP` 下。变量为空或未设置时使用 `${PROJ_DIR:-$PWD}/sim_tmp`。
+目录格式为 `regr_YYYY__HH_MM__SS_cc`，不含月日。`cc` 截取秒的小数前两位，不足两位补零。
+例如 2026 年 19:25:22.109 提交，编译组名为 `aaa`，重复两次的目录如下。
+
+```text
+$SIM_TMP/regr_2026__19_25__22_10/
+├── build_aaa/
+├── xxx.yyy:func.smoke/
+└── xxx.yyy:func.smoke_2/
+```
+
+批次目录原子创建，重名依次追加 `_2`、`_3`，不会清理旧批次。
+只有分离模式有编译目录。组名已有 `build_` 前缀时直接使用，如 `build_001`。
+组名不能含路径分隔符或冒号，不能为 `.`、`..`，加前缀后也不能重名。
+运行目录使用解析后的完整 TC 名，短名和绝对路径都转换为 `dtb:test`。
+同名运行跨组统一编号，首次不加后缀，重复时跳过其他 TC 的原名。
+例如存在 `func.smoke_2` 时，第二次 `func.smoke` 使用 `func.smoke_3` 后缀形式。
+列表模式在含冒号的目录内用 `vcs -o simv` 编译，避免 VCS 拒绝带冒号的输出参数。
+
+随机种子在同次回归内不重复，覆盖原有
 `+ntb_random_seed` 或 `+ntb_random_seed_automatic`。复现时查看对应
 `result.yaml` 的 `seed` 和 run 命令，在相同环境和产物下使用相同参数。
-日志和输入快照保存在该次运行目录。
+日志和输入快照保存在该次运行目录。终端逐次显示结果、种子和目录，最后显示通过数与总数。
 
 分离模式在每组编译成功后记录构建目录的顶层条目。仿真直接调用组内的
 `simv`。当次运行和后处理都结束后，即使运行失败，esim 也会在已创建的
-运行目录中逐项补上相对软链接，例如 `simv -> ../build_001/simv`。
+运行目录中逐项补上相对软链接，例如 `simv -> ../build_aaa/simv`。
 链接包括 `flattened.f`、编译日志、`simv.daidir/`、三步流的 `vlogan.log`
 和构建阶段 hook 创建的文件及目录。运行期间的 hook 看不到这些补链。
 
@@ -439,7 +460,7 @@ run:
 
 ### 仿真目录与锁 {#simulation-directory}
 
-目标目录固定为：
+单个 TC 的目标目录如下。批量运行的目录见第一章「用例回归」。
 
 ```text
 $SIM_TMP/<dotted-dtb-key>/<rules-file-stem>/<dotted-test-key>/
@@ -514,6 +535,7 @@ vcs <merged-elaborate-argv> -o <absolute-simv> \
 ```
 
 esim 在进程内调用共享 ff engine，固定生成 `flattened.f` 和 `ff.log`。VCS
+若当前目录名含冒号，编译或展开使用当前工作目录下的 `-o simv`。
 build artifact 固定为 `simv` 及其关联目录。用户 args 中出现会覆盖受管输入、
 输出或日志的 `-f/-o/-l` 时执行前退出 2。
 
@@ -605,6 +627,15 @@ VCS 的 `simv` 返回后，仿真目录中会生成两个可独立执行的脚�
 esim 默认不加 `-kdb`。需要时可在 two-step 使用 `-b "-kdb"`，
 在 three-step 使用 `-b "-kdb" -e "-kdb"`。已有 Rules 提供该参数时无需重复添加。
 
+回归时，在 Rules 或 TC 的 `run.args` 中添加 `+dump` 来请求波形，在 Rules 中配置所需的 `-kdb`。
+分离模式请等运行和后处理结束，`simv.daidir` 软链接就绪后再从对应运行目录启动 Verdi。例如：
+
+```bash
+cd "$SIM_TMP/regr_2026__19_25__22_10/xxx.yyy:func.smoke"
+./runverdi     # 加载设计和本次波形
+# 或执行 ./startverdi 只查看本次波形
+```
+
 完整运行、`--keep` 和 `-a run` 都会在 simv 返回后、run.post 前更新脚本，
 包括仿真 FAIL 的情况。两个脚本都用 `-ssf` 加载本次仿真在目录顶层
 新增或修改的所有普通 `*.fsdb` 文件，按文件名排序，跳过未变化的旧文件。
@@ -678,7 +709,9 @@ result 状态并返回 0；不会拿 build/hook 日志代替仿真结论。
 | TC | `$DV_HOME/<dtb>/tests/**/*.tc|yaml` |
 | Rules | `$DV_HOME/<dtb>/rules/*.rules|yaml` 或 `dtb_common/rules/` |
 | waiver | 两层 `rules/waive.txt`、`exclude.txt` |
-| 运行目录 | `$SIM_TMP/<dtb-key>/<rules-key>/<test-key>/` |
+| 生成分组 | `esim aaa.regr -f coverage -g grouped.regr` |
+| 回归运行目录 | `$SIM_TMP/regr_YYYY__HH_MM__SS_cc/<dtb-key>:<test-key>/` |
+| 单跑目录 | `$SIM_TMP/<dtb-key>/<rules-key>/<test-key>/` |
 
 filelist 规则见 [ff User Guide](ff-user-guide.md)。`.tc`/`.rules` 的 VS Code 和
 Vim/gVim 文件关联见 [编辑器支持](../../tools/editors/README.md)。

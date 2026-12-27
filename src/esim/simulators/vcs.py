@@ -84,6 +84,8 @@ done
 class VcsAdapter:
     def create_plan(self, request: SimulatorPlanRequest) -> SimulatorPlan:
         layout = request.layout
+        # VCS rejects a colon in -o. Compilation runs in the simulation directory.
+        output = layout.simv.name if ":" in layout.directory.name else str(layout.simv)
         if request.flow is Flow.TWO_STEP:
             self._reject_managed_options("build", request.build_argv)
             build_steps = (
@@ -95,7 +97,7 @@ class VcsAdapter:
                         str(layout.flattened_filelist),
                         *request.build_argv,
                         "-o",
-                        str(layout.simv),
+                        output,
                         "-l",
                         str(layout.vcs_log),
                     ),
@@ -126,7 +128,7 @@ class VcsAdapter:
                         "vcs",
                         *request.elaborate_argv,
                         "-o",
-                        str(layout.simv),
+                        output,
                         "-l",
                         str(layout.vcs_log),
                     ),
