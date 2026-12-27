@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -10,6 +11,7 @@ from esim.configuration import CompileRequest, ConfigurationCompiler
 from esim.errors import CacheCompatibilityError, InputError
 from esim.execution import ExecutionEngine, ExecutionHooks, ExecutionReport, PreparedRun
 from esim.log_policy import (
+    CompiledWaivers,
     Finding,
     LogEvaluationRequest,
     LogPolicy,
@@ -17,8 +19,11 @@ from esim.log_policy import (
 )
 from esim.model import (
     Action,
+    CompiledInvocation,
+    EffectiveTestcase,
     Flow,
     IgnoredField,
+    LocatedInvocation,
     PhaseHooks,
     RunOutcome,
     RunRequest,
@@ -27,16 +32,25 @@ from esim.model import (
 )
 from esim.simulators import SimulatorPlan, SimulatorPlanRequest, SimulatorRegistry
 from esim.workspace import (
+    BuildArtifacts,
     InputSnapshotBundle,
     WorkspaceLayout,
     WorkspaceManager,
     WorkspaceMode,
+    WorkspaceSession,
 )
 from esim.yaml_codec import decode_mapping, encode_mapping
 
 
 def _ignore_warning(_message: str) -> None:
     pass
+
+
+@dataclass(frozen=True)
+class ResolvedCase:
+    located: LocatedInvocation
+    compiled: CompiledInvocation
+    waivers: CompiledWaivers
 
 
 class EsimApplication:
@@ -63,6 +77,45 @@ class EsimApplication:
         self._simulators = simulators
         self._warning: Callable[[str], None] = warning or _ignore_warning
 
+    def regression_root(self) -> Path:
+        root = self._configuration.simulation_root()
+        if not self._environment.get("SIM_TMP"):
+            self._warning(f"SIM_TMP is unset or empty, using {root}")
+        return root
+
+    def resolve_case(self, request: RunRequest) -> ResolvedCase:
+        located = self._configuration.locate(request)
+        compiled = self._configuration.compile(CompileRequest(located, request))
+        self._warn_diagnostics(compiled)
+        self._plan(
+            compiled.effective_tc,
+            WorkspaceLayout.for_directory(located.identity.directory),
+        )
+        return self._resolve_waivers(located, compiled)
+
+    def _plan(
+        self, testcase: EffectiveTestcase, layout: WorkspaceLayout
+    ) -> SimulatorPlan:
+        analyze_argv = (
+            testcase.build.analyze.argv if testcase.build.analyze is not None else ()
+        )
+        elaborate_argv = (
+            testcase.build.elaborate.argv
+            if testcase.build.elaborate is not None
+            else ()
+        )
+        return self._simulators.create_plan(
+            testcase.simulator,
+            SimulatorPlanRequest(
+                flow=testcase.flow,
+                layout=layout,
+                build_argv=testcase.build.argv,
+                analyze_argv=analyze_argv,
+                elaborate_argv=elaborate_argv,
+                run_argv=testcase.run.argv,
+            ),
+        )
+
     def run(self, request: RunRequest) -> RunOutcome:
         located = self._configuration.locate(request)
         if located.fallback_root is not None:
@@ -88,100 +141,140 @@ class EsimApplication:
                     ),
                 )
             )
-            for ignored in compiled.ignored_fields:
-                self._warning(f"ignored field: {ignored.source}: {ignored.path}")
-            for diagnostic in compiled.diagnostics:
-                chain = " -> ".join(str(path) for path in diagnostic.include_chain)
-                self._warning(
-                    f"duplicate configuration include skipped: {diagnostic.source}\n"
-                    f"  include chain: {chain}"
+            self._warn_diagnostics(compiled)
+            plan = self._plan(compiled.effective_tc, workspace.layout)
+            self._validate_stage_cache(request.action, workspace.layout, plan)
+            case = self._resolve_waivers(located, compiled)
+            return self._execute(case, workspace, plan, request.action)
+
+    def _warn_diagnostics(self, compiled: CompiledInvocation) -> None:
+        for ignored in compiled.ignored_fields:
+            self._warning(f"ignored field: {ignored.source}: {ignored.path}")
+        for diagnostic in compiled.diagnostics:
+            chain = " -> ".join(str(path) for path in diagnostic.include_chain)
+            self._warning(
+                f"duplicate configuration include skipped: {diagnostic.source}\n"
+                f"  include chain: {chain}"
+            )
+
+    def _resolve_waivers(
+        self, located: LocatedInvocation, compiled: CompiledInvocation
+    ) -> ResolvedCase:
+        dv_home = self._configuration.dv_home
+        entry_rules_directory = (
+            dv_home / Path(*located.identity.dtb_key.split(".")) / "rules"
+        )
+        waivers = self._log_policy.compile(
+            WaiverSources(
+                common_rules_directory=dv_home / "dtb_common/rules",
+                entry_rules_directory=entry_rules_directory,
+            )
+        )
+        return ResolvedCase(located, compiled, waivers)
+
+    def run_case(
+        self,
+        case: ResolvedCase,
+        directory: Path,
+        action: Action,
+        *,
+        seed: int | None = None,
+        build: BuildArtifacts | None = None,
+    ) -> RunOutcome:
+        identity = replace(case.located.identity, directory=directory)
+        if seed is not None:
+            case = replace(
+                case, compiled=self._configuration.with_seed(case.compiled, seed)
+            )
+        with (
+            self._workspaces.open(identity, WorkspaceMode.CLEAN) as workspace,
+            self._run_log(directory / "esim.log", action.value)
+            if self._run_log
+            else nullcontext(),
+        ):
+            layout = workspace.layout
+            if build is not None:
+                layout = replace(
+                    layout, simv=WorkspaceLayout.for_directory(build.directory).simv
                 )
-            testcase = compiled.effective_tc
-            analyze_argv = (
-                testcase.build.analyze.argv
-                if testcase.build.analyze is not None
-                else ()
+            plan = self._plan(case.compiled.effective_tc, layout)
+            try:
+                return self._execute(
+                    case, workspace, plan, action, seed=seed, fresh=True
+                )
+            finally:
+                if build is not None:
+                    build.link_into(directory, self._warning)
+
+    def _execute(
+        self,
+        case: ResolvedCase,
+        workspace: WorkspaceSession,
+        plan: SimulatorPlan,
+        action: Action,
+        *,
+        seed: int | None = None,
+        fresh: bool = False,
+    ) -> RunOutcome:
+        compiled = case.compiled
+        testcase = compiled.effective_tc
+        waivers = case.waivers
+        initial_result = self._render_result(
+            status=RunStatus.NOT_RUN,
+            action=action,
+            report=None,
+            ignored_fields=compiled.ignored_fields,
+            seed=seed,
+        )
+        workspace.publish_inputs(
+            InputSnapshotBundle(
+                rules_yaml=compiled.rules_yaml,
+                tc_yaml=compiled.tc_yaml,
+                waive_text=waivers.rendered_waive,
+                exclude_text=waivers.rendered_exclude,
             )
-            elaborate_argv = (
-                testcase.build.elaborate.argv
-                if testcase.build.elaborate is not None
-                else ()
-            )
-            plan = self._simulators.create_plan(
-                testcase.simulator,
-                SimulatorPlanRequest(
-                    flow=testcase.flow,
-                    layout=workspace.layout,
-                    build_argv=testcase.build.argv,
-                    analyze_argv=analyze_argv,
-                    elaborate_argv=elaborate_argv,
-                    run_argv=testcase.run.argv,
+        )
+        workspace.publish_result(initial_result)
+        report = self._execution.execute(
+            PreparedRun(
+                action=action,
+                layout=workspace.layout,
+                fresh_build=fresh,
+                top_filelist=testcase.filelist,
+                predefined_macros=testcase.ff.predefined_macros,
+                simulator_plan=plan,
+                waivers=waivers,
+                environment=self._environment,
+                hooks=ExecutionHooks(
+                    ff=testcase.ff.hooks,
+                    build=testcase.build.hooks,
+                    analyze=(
+                        testcase.build.analyze.hooks
+                        if testcase.build.analyze is not None
+                        else PhaseHooks()
+                    ),
+                    elaborate=(
+                        testcase.build.elaborate.hooks
+                        if testcase.build.elaborate is not None
+                        else PhaseHooks()
+                    ),
+                    run=testcase.run.hooks,
                 ),
             )
-            self._validate_stage_cache(request.action, workspace.layout, plan)
-            dv_home = self._configuration.dv_home
-            entry_rules_directory = (
-                dv_home / Path(*located.identity.dtb_key.split(".")) / "rules"
-            )
-            waivers = self._log_policy.compile(
-                WaiverSources(
-                    common_rules_directory=dv_home / "dtb_common/rules",
-                    entry_rules_directory=entry_rules_directory,
-                )
-            )
-            initial_result = self._render_result(
-                status=RunStatus.NOT_RUN,
-                action=request.action,
-                report=None,
-                ignored_fields=compiled.ignored_fields,
-            )
-            workspace.publish_inputs(
-                InputSnapshotBundle(
-                    rules_yaml=compiled.rules_yaml,
-                    tc_yaml=compiled.tc_yaml,
-                    waive_text=waivers.rendered_waive,
-                    exclude_text=waivers.rendered_exclude,
-                )
-            )
-            workspace.publish_result(initial_result)
-            report = self._execution.execute(
-                PreparedRun(
-                    action=request.action,
-                    layout=workspace.layout,
-                    top_filelist=testcase.filelist,
-                    predefined_macros=testcase.ff.predefined_macros,
-                    simulator_plan=plan,
-                    waivers=waivers,
-                    environment=self._environment,
-                    hooks=ExecutionHooks(
-                        ff=testcase.ff.hooks,
-                        build=testcase.build.hooks,
-                        analyze=(
-                            testcase.build.analyze.hooks
-                            if testcase.build.analyze is not None
-                            else PhaseHooks()
-                        ),
-                        elaborate=(
-                            testcase.build.elaborate.hooks
-                            if testcase.build.elaborate is not None
-                            else PhaseHooks()
-                        ),
-                        run=testcase.run.hooks,
-                    ),
-                )
-            )
-            result_yaml = self._render_result(
-                status=report.status,
-                action=request.action,
-                report=report,
-                ignored_fields=compiled.ignored_fields,
-            )
-            workspace.publish_result(result_yaml)
-            return RunOutcome(
-                status=report.status,
-                simulation_directory=workspace.layout.directory,
-                result_yaml=result_yaml,
-            )
+        )
+        result_yaml = self._render_result(
+            status=report.status,
+            action=action,
+            report=report,
+            ignored_fields=compiled.ignored_fields,
+            seed=seed,
+        )
+        workspace.publish_result(result_yaml)
+        return RunOutcome(
+            status=report.status,
+            simulation_directory=workspace.layout.directory,
+            result_yaml=result_yaml,
+        )
 
     def check(self, simulation_directory: Path) -> RunOutcome:
         directory = Path(os.path.abspath(simulation_directory))
@@ -357,6 +450,7 @@ class EsimApplication:
         action: Action,
         report: ExecutionReport | None,
         ignored_fields: tuple[IgnoredField, ...],
+        seed: int | None = None,
     ) -> str:
         commands = []
         findings: list[dict[str, object]] = []
@@ -382,6 +476,7 @@ class EsimApplication:
             {
                 "status": status.value,
                 "action": action.value,
+                **({"seed": seed} if seed is not None else {}),
                 "commands": commands,
                 "findings": findings,
                 "ignored_fields": ignored,

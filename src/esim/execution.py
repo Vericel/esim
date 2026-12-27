@@ -37,6 +37,7 @@ class PreparedRun:
     waivers: CompiledWaivers
     hooks: ExecutionHooks = field(default_factory=ExecutionHooks)
     environment: Mapping[str, str] | None = None
+    fresh_build: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,7 +91,10 @@ class ExecutionEngine:
     def execute(self, run: PreparedRun) -> ExecutionReport:
         commands: list[CommandRecord] = []
         evaluations: list[LogEvaluation] = []
-        if run.action is Action.FULL and not self._execute_ff(
+        if (
+            run.action is Action.FULL
+            or (run.action is Action.BUILD and run.fresh_build)
+        ) and not self._execute_ff(
             run,
             commands,
             evaluations,

@@ -26,6 +26,8 @@
 
 ### Added
 
+- 支持 `.regr` 逐次执行、共享编译、产物补链、`-g` 自动分组和 `-f` 统一覆盖 Rules。
+
 - 新增 `esim -d`，等价于 `-r +dump`，支持完整运行和 `-a run`。
 - VCS 仿真 PASS 或 FAIL 后均在仿真目录生成 `runverdi` 和 `startverdi`。两者均按需加载本次 FSDB 波形，只有前者指定设计数据库。默认编译参数保持不变。
 - esim 默认实时显示各阶段工具和 hook 输出，使用 NOTE 标记起止，`--debug` 增加 FF 跟踪。 退出时仅在 `--debug` 时显示 Log Summary。

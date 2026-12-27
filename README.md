@@ -25,6 +25,8 @@ esim xxx.yyy:func.smoke
 esim xxx.yyy:func.smoke -d  # 传入 +dump，需测试平台支持
 esim xxx.yyy:func.smoke -f coverage -r "+ntb_random_seed=17"
 esim xxx.yyy:func.smoke -a run -r "+UVM_VERBOSITY=UVM_HIGH"
+esim aaa.regr -f coverage -g grouped.regr
+esim grouped.regr
 esim check /proj/aaa/sim_tmp/xxx.yyy/default/func.smoke
 
 ff /aaa/bbb/testbench.f

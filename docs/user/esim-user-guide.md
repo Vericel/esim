@@ -1,6 +1,6 @@
 # esim User Guide
 
-`esim` 是面向 Synopsys VCS 的单用例 EDA 仿真运行器。它从一个 TC 入口和
+`esim` 是面向 Synopsys VCS 的 EDA 仿真运行器，支持单用例和回归。单用例从一个 TC 入口和
 一个 Rules 入口出发，按 Rules→TC→CLI 合并 YAML，在固定仿真目录中执行
 ff→build→run，并保存配置、日志、waiver 和结果快照。本指南面向 Linux/WSL2
 上的 TC 作者和仿真使用者。
@@ -9,7 +9,7 @@ ff→build→run，并保存配置、日志、waiver 和结果快照。本指南
 
 ### 了解 esim {#overview}
 
-一次 esim invocation 只运行一个 Effective TC：
+单用例模式运行一个 Effective TC。流程如下。
 
 ```text
 TC selector + Rules selector
@@ -25,7 +25,7 @@ tc.yaml / rules.yaml / result.yaml / 完整日志
 ```
 
 首版只实现 VCS adapter，支持 two-step 和 three-step。esim 不是 Makefile
-或通用任务编排器：YAML 不提供 suite/regression、任意 cwd、timeout、全局
+或通用任务编排器：TC/Rules 不提供回归列表、任意 cwd、timeout、全局
 environment、enabled、prepare、on_failure 或 finalize。
 
 ### 安装与环境 {#install}
@@ -108,6 +108,67 @@ esim /proj/aaa/dv/xxx/yyy/tests/func/smoke.tc \
 ```bash
 cat "$SIM_TMP/xxx.yyy/default/func.smoke/result.yaml"
 ```
+
+### 用例回归 {#regression}
+
+把 `aaa.regr` 放在 `$DV_HOME` 下的 DTB 目录或其子目录。短名 `func.reset`
+使用最近一个含 `tests/` 的上级目录作为 DTB。在其他位置可写完整的
+`xxx.yyy:func.reset` 或绝对 TC 路径。文件只含一个顶层键 `regr`。
+
+```yaml
+regr:
+  - {tc: func.smoke}
+  - {tc: func.reset, repeat: 10, rules: it}
+```
+
+```bash
+esim aaa.regr
+esim aaa.regr -f coverage
+esim aaa.regr -f coverage -g grouped.regr
+esim grouped.regr
+```
+
+前两条命令分别执行 11 次完整流程。`repeat` 必须是正整数，默认 1。
+列表、分离模式和生成模式都先使用命令行 `-f`，其次使用文件中的 `rules`，
+最后查找 `default`（优先 `default.rules`）。被覆盖的 Rules 不会加载。
+
+`-g` 或 `--generate` 只分析列表并输出分组摘要，不执行工具或抽取种子。
+输出必须与输入是不同文件，注意链接及文件系统的大小写规则。
+只有 Rules 入口、simulator、flow、filelist、ff 和合并后的编译、展开配置
+（含参数顺序和 hooks）一致才共享编译。run 参数、seed、日志、waiver 和次数
+不影响分组。若两条用例仅运行参数不同，第三条命令生成如下内容。
+
+```yaml
+regr:
+  build:
+    - {name: build_001, tc: func.smoke, rules: coverage}
+  run:
+    - {tc: func.smoke, build: build_001, repeat: 1}
+    - {tc: func.reset, build: build_001, repeat: 10}
+```
+
+第四条命令按生成文件中的 coverage 编译一次，依次仿真 11 次。
+单组可省略 `name` 和运行项的 `build`。多组须有唯一名称并显式引用。
+编译项可只写 `{rules: coverage}`，此时运行 TC 不能改变 Rules 的编译配置。
+运行项继承组 Rules。输入错误或配置已不兼容时退出 2，修正后从原列表重新生成。
+编译失败只跳过依赖该组的运行。全部通过退出 0，执行失败退出 1。
+
+每次回归在 `$SIM_TMP/regr-*/` 下创建独立目录，分组编译写入 `build_001/` 等，
+各次运行写入 `run_000001/` 等。随机种子在同次回归内不重复，覆盖原有
+`+ntb_random_seed` 或 `+ntb_random_seed_automatic`。复现时查看对应
+`result.yaml` 的 `seed` 和 run 命令，在相同环境和产物下使用相同参数。
+日志和输入快照保存在该次运行目录。
+
+分离模式在每组编译成功后记录构建目录的顶层条目。仿真直接调用组内的
+`simv`。当次运行和后处理都结束后，即使运行失败，esim 也会在已创建的
+运行目录中逐项补上相对软链接，例如 `simv -> ../build_001/simv`。
+链接包括 `flattened.f`、编译日志、`simv.daidir/`、三步流的 `vlogan.log`
+和构建阶段 hook 创建的文件及目录。运行期间的 hook 看不到这些补链。
+
+配置、结果、waiver、运行日志、`esim.log`、当次生成的波形和 Verdi 启动脚本保留在本地。若运行产生同名条目，
+esim 保留本地条目并警告。源条目丢失或链接创建失败时也会警告，不改变仿真判定。
+**通过链接修改文件或清理目录内容会影响整组运行。** 清理单次运行时只删除该次
+运行目录，不要跟随软链接。移动结果时请保留编译目录与运行目录的相对位置。
 
 ## 第二章 选择器与配置模型 {#selectors-and-configuration}
 

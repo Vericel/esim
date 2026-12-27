@@ -317,6 +317,7 @@
             <li><a class="nav-section-link" href="#install">安装与环境</a></li>
             <li><a class="nav-section-link" href="#project-layout">项目目录</a></li>
             <li><a class="nav-section-link" href="#quick-start">快速开始</a></li>
+            <li><a class="nav-section-link" href="#regression">用例回归</a></li>
           </ul></li>
         <li class="nav-chapter"><a class="nav-chapter-link" href="#selectors-and-configuration">第二章 选择器与配置模型</a>
           <ul class="nav-sections">
@@ -360,6 +361,7 @@
             <li><a class="nav-section-link" href="#install">安装与环境</a></li>
             <li><a class="nav-section-link" href="#project-layout">项目目录</a></li>
             <li><a class="nav-section-link" href="#quick-start">快速开始</a></li>
+            <li><a class="nav-section-link" href="#regression">用例回归</a></li>
           </ul></li>
         <li class="nav-chapter"><a class="nav-chapter-link" href="#selectors-and-configuration">第二章 选择器与配置模型</a>
           <ul class="nav-sections">
@@ -401,7 +403,7 @@
         <span class="badge">ESIM · 中文用户指南</span>
         <h1>esim User Guide</h1>
       </header>
-      <div class="introduction"><p><code>esim</code> 是面向 Synopsys VCS 的单用例 EDA 仿真运行器。它从一个 TC 入口和
+      <div class="introduction"><p><code>esim</code> 是面向 Synopsys VCS 的 EDA 仿真运行器，支持单用例和回归。单用例从一个 TC 入口和
 一个 Rules 入口出发，按 Rules→TC→CLI 合并 YAML，在固定仿真目录中执行
 ff→build→run，并保存配置、日志、waiver 和结果快照。本指南面向 Linux/WSL2
 上的 TC 作者和仿真使用者。</p>
@@ -413,7 +415,7 @@ ff→build→run，并保存配置、日志、waiver 和结果快照。本指南
 <div class="chapter-sections">
 <section id="overview">
 <h3>了解 esim</h3>
-<p>一次 esim invocation 只运行一个 Effective TC：</p>
+<p>单用例模式运行一个 Effective TC。流程如下。</p>
 <div class="highlight language-text">
 <div class="code-toolbar"><span class="code-language">Text</span></div>
 <pre><code>TC selector + Rules selector
@@ -429,7 +431,7 @@ tc.yaml / rules.yaml / result.yaml / 完整日志
 </code></pre>
 </div>
 <p>首版只实现 VCS adapter，支持 two-step 和 three-step。esim 不是 Makefile
-或通用任务编排器：YAML 不提供 suite/regression、任意 cwd、timeout、全局
+或通用任务编排器：TC/Rules 不提供回归列表、任意 cwd、timeout、全局
 environment、enabled、prepare、on_failure 或 finalize。</p>
 </section>
 <section id="install">
@@ -514,6 +516,64 @@ TC 所属 DTB 的规则在其后补充。</p>
 <pre><code>cat <span class="syntax-string">&quot;</span><span class="syntax-variable">$SIM_TMP</span><span class="syntax-string">/xxx.yyy/default/func.smoke/result.yaml</span><span class="syntax-string">&quot;</span>
 </code></pre>
 </div>
+</section>
+<section id="regression">
+<h3>用例回归</h3>
+<p>把 <code>aaa.regr</code> 放在 <code>$DV_HOME</code> 下的 DTB 目录或其子目录。短名 <code>func.reset</code>
+使用最近一个含 <code>tests/</code> 的上级目录作为 DTB。在其他位置可写完整的
+<code>xxx.yyy:func.reset</code> 或绝对 TC 路径。文件只含一个顶层键 <code>regr</code>。</p>
+<div class="highlight language-yaml">
+<div class="code-toolbar"><span class="code-language">YAML</span></div>
+<pre><code><span class="syntax-key">regr</span>:
+  - {<span class="syntax-key">tc</span>: <span class="syntax-variable">func.smoke</span>}
+  - {<span class="syntax-key">tc</span>: <span class="syntax-variable">func.reset</span>,<span class="syntax-key"> repeat</span>: <span class="syntax-variable">10</span>,<span class="syntax-key"> rules</span>: <span class="syntax-variable">it</span>}
+</code></pre>
+</div>
+<div class="highlight language-bash">
+<div class="code-toolbar"><span class="code-language">Bash</span></div>
+<pre><code>esim aaa.regr
+esim aaa.regr -f coverage
+esim aaa.regr -f coverage -g grouped.regr
+esim grouped.regr
+</code></pre>
+</div>
+<p>前两条命令分别执行 11 次完整流程。<code>repeat</code> 必须是正整数，默认 1。
+列表、分离模式和生成模式都先使用命令行 <code>-f</code>，其次使用文件中的 <code>rules</code>，
+最后查找 <code>default</code>（优先 <code>default.rules</code>）。被覆盖的 Rules 不会加载。</p>
+<p><code>-g</code> 或 <code>--generate</code> 只分析列表并输出分组摘要，不执行工具或抽取种子。
+输出必须与输入是不同文件，注意链接及文件系统的大小写规则。
+只有 Rules 入口、simulator、flow、filelist、ff 和合并后的编译、展开配置
+（含参数顺序和 hooks）一致才共享编译。run 参数、seed、日志、waiver 和次数
+不影响分组。若两条用例仅运行参数不同，第三条命令生成如下内容。</p>
+<div class="highlight language-yaml">
+<div class="code-toolbar"><span class="code-language">YAML</span></div>
+<pre><code><span class="syntax-key">regr</span>:
+  <span class="syntax-key">build</span>:
+    - {<span class="syntax-key">name</span>: <span class="syntax-variable">build_001</span>,<span class="syntax-key"> tc</span>: <span class="syntax-variable">func.smoke</span>,<span class="syntax-key"> rules</span>: <span class="syntax-variable">coverage</span>}
+  <span class="syntax-key">run</span>:
+    - {<span class="syntax-key">tc</span>: <span class="syntax-variable">func.smoke</span>,<span class="syntax-key"> build</span>: <span class="syntax-variable">build_001</span>,<span class="syntax-key"> repeat</span>: <span class="syntax-variable">1</span>}
+    - {<span class="syntax-key">tc</span>: <span class="syntax-variable">func.reset</span>,<span class="syntax-key"> build</span>: <span class="syntax-variable">build_001</span>,<span class="syntax-key"> repeat</span>: <span class="syntax-variable">10</span>}
+</code></pre>
+</div>
+<p>第四条命令按生成文件中的 coverage 编译一次，依次仿真 11 次。
+单组可省略 <code>name</code> 和运行项的 <code>build</code>。多组须有唯一名称并显式引用。
+编译项可只写 <code>{rules: coverage}</code>，此时运行 TC 不能改变 Rules 的编译配置。
+运行项继承组 Rules。输入错误或配置已不兼容时退出 2，修正后从原列表重新生成。
+编译失败只跳过依赖该组的运行。全部通过退出 0，执行失败退出 1。</p>
+<p>每次回归在 <code>$SIM_TMP/regr-*/</code> 下创建独立目录，分组编译写入 <code>build_001/</code> 等，
+各次运行写入 <code>run_000001/</code> 等。随机种子在同次回归内不重复，覆盖原有
+<code>+ntb_random_seed</code> 或 <code>+ntb_random_seed_automatic</code>。复现时查看对应
+<code>result.yaml</code> 的 <code>seed</code> 和 run 命令，在相同环境和产物下使用相同参数。
+日志和输入快照保存在该次运行目录。</p>
+<p>分离模式在每组编译成功后记录构建目录的顶层条目。仿真直接调用组内的
+<code>simv</code>。当次运行和后处理都结束后，即使运行失败，esim 也会在已创建的
+运行目录中逐项补上相对软链接，例如 <code>simv -&gt; ../build_001/simv</code>。
+链接包括 <code>flattened.f</code>、编译日志、<code>simv.daidir/</code>、三步流的 <code>vlogan.log</code>
+和构建阶段 hook 创建的文件及目录。运行期间的 hook 看不到这些补链。</p>
+<p>配置、结果、waiver、运行日志、<code>esim.log</code>、当次生成的波形和 Verdi 启动脚本保留在本地。若运行产生同名条目，
+esim 保留本地条目并警告。源条目丢失或链接创建失败时也会警告，不改变仿真判定。
+<strong>通过链接修改文件或清理目录内容会影响整组运行。</strong> 清理单次运行时只删除该次
+运行目录，不要跟随软链接。移动结果时请保留编译目录与运行目录的相对位置。</p>
 </section>
 </div>
 </article>

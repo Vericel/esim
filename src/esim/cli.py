@@ -22,6 +22,7 @@ from esim.execution import ExecutionEngine
 from esim.log_policy import LogPolicy
 from esim.model import Action, RunOutcome, RunRequest, RunStatus
 from esim.process import SubprocessRunner
+from esim.regression import regression
 from esim.simulators import SimulatorRegistry
 from esim.workspace import WorkspaceManager
 from esim.yaml_codec import decode_mapping
@@ -134,6 +135,10 @@ def _application(
 
     @contextmanager
     def run_log(path: Path, action: str) -> Generator[None, None, None]:
+        nonlocal started_at, submitted_at
+        if timing:
+            started_at = time.perf_counter()
+            submitted_at = time.strftime("%Y-%m-%d %H:%M:%S")
         if action == "check":
             if path.is_symlink():
                 raise InputError(f"cannot append to a symlink: {path}")
@@ -224,6 +229,7 @@ def _application(
 def _run_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="esim")
     parser.add_argument("tc")
+    parser.add_argument("-g", "--generate", type=Path, help="group a .regr list")
     parser.add_argument("-f", "--rules")
     parser.add_argument("-a", "--action", choices=("build", "run"))
     parser.add_argument("-k", "--keep", action="store_true")
@@ -263,6 +269,8 @@ def _normalize_phase_options(arguments: list[str]) -> list[str]:
         "-e",
         "-r",
         "-d",
+        "-g",
+        "--generate",
         "--debug",
     }
     normalized: list[str] = []
@@ -309,6 +317,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "build action does not accept -r or -d phase arguments"
                 )
             application = _application(dict(os.environ), debug, timing)
+            if parsed.tc.endswith(".regr") and ":" not in parsed.tc:
+                if any(
+                    (action_value, parsed.keep, build_args, elaborate_args, run_args)
+                ):
+                    raise InputError(
+                        "regression accepts only -f, -g/--generate and --debug"
+                    )
+                return regression(
+                    application, Path(parsed.tc), parsed.generate, parsed.rules
+                )
+            if parsed.generate is not None:
+                raise InputError("--generate requires a .regr list")
             outcome = application.run(
                 RunRequest(
                     tc_selector=cast(str, parsed.tc),

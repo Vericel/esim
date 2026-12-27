@@ -5,7 +5,7 @@ import re
 import shlex
 import stat
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -89,15 +89,17 @@ class ConfigurationCompiler:
             self._environment["DV_HOME"] = str(Path.cwd())
         self.dv_home = self._absolute(Path(self._environment["DV_HOME"]))
 
+    def simulation_root(self) -> Path:
+        configured = self._environment.get("SIM_TMP")
+        if configured:
+            return self._absolute(Path(configured))
+        project = self._environment.get("PROJ_DIR")
+        base = self._absolute(Path(project)) if project else Path.cwd()
+        return base / "sim_tmp"
+
     def locate(self, request: RunRequest) -> LocatedInvocation:
         dv_home = self.dv_home
-        configured_root = self._environment.get("SIM_TMP")
-        if configured_root:
-            sim_tmp = self._absolute(Path(configured_root))
-        else:
-            project = self._environment.get("PROJ_DIR")
-            base = self._absolute(Path(project)) if project else Path.cwd()
-            sim_tmp = base / "sim_tmp"
+        sim_tmp = self.simulation_root()
         entry_tc, dtb_key, test_key = self._locate_tc(
             request.tc_selector,
             dv_home,
@@ -118,7 +120,7 @@ class ConfigurationCompiler:
             entry_tc=self._absolute(entry_tc),
             entry_rules=self._absolute(entry_rules),
             identity=identity,
-            fallback_root=None if configured_root else sim_tmp,
+            fallback_root=None if self._environment.get("SIM_TMP") else sim_tmp,
         )
 
     def compile(self, request: CompileRequest) -> CompiledInvocation:
@@ -222,6 +224,21 @@ class ConfigurationCompiler:
             diagnostics=tuple(diagnostics),
             rules_yaml=self._render_rules_yaml(resolved_rules),
             tc_yaml=tc_yaml,
+        )
+
+    def with_seed(self, compiled: CompiledInvocation, seed: int) -> CompiledInvocation:
+        tc = compiled.effective_tc
+        argv = tuple(
+            token
+            for token in tc.run.argv
+            if token.split("=", 1)[0]
+            not in {"+ntb_random_seed", "+ntb_random_seed_automatic"}
+        )
+        argv = (*argv, f"+ntb_random_seed={seed}")
+        args = tuple(shlex.quote(token.replace("$", "$$")) for token in argv)
+        seeded = replace(tc, run=replace(tc.run, argv=argv, args=args))
+        return replace(
+            compiled, effective_tc=seeded, tc_yaml=self._render_tc_yaml(seeded)
         )
 
     def _validate_action_compatibility(
