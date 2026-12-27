@@ -16,23 +16,23 @@ ff:
   args:
     - -d COMPLETE_YYY
   hooks:
-    before:
-      - echo "yyy rules-entry ff before"
-    after:
-      - echo "yyy rules-entry ff after"
+    pre:
+      - echo "yyy rules-entry ff pre"
+    post:
+      - echo "yyy rules-entry ff post"
 
 build:
   args:
     - -top top_tb
   hooks:
-    before:
-      - echo "yyy rules-entry build before"
-    after:
-      - echo "yyy rules-entry build after"
+    pre:
+      - echo "yyy rules-entry build pre"
+    post:
+      - echo "yyy rules-entry build post"
 
 run:
   args:
     - '+RULES_LABEL="$ESIM_DEMO_LABEL"'
   hooks:
-    after:
-      - echo "yyy rules-entry run after"
+    post:
+      - echo "yyy rules-entry run post"

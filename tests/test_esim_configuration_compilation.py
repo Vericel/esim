@@ -13,7 +13,7 @@ from esim.model import Flow, IgnoredField, RunRequest
 
 def test_compile_merges_minimal_two_step_rules_tc_and_cli(tmp_path: Path) -> None:
     dv_home = tmp_path / "dv"
-    dv_tmp = tmp_path / "runs"
+    sim_tmp = tmp_path / "runs"
     rules_directory = dv_home / "chip/core/rules"
     tests_directory = dv_home / "chip/core/tests/func"
     tb_directory = dv_home / "chip/core/tb"
@@ -56,7 +56,7 @@ run:
         encoding="utf-8",
     )
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(dv_tmp)}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(sim_tmp)}
     )
     run_request = RunRequest(
         tc_selector="chip.core:func.smoke",
@@ -113,7 +113,7 @@ def test_compile_expands_rules_and_tc_include_graphs_in_global_order(
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     run_request = RunRequest(
         tc_selector="xxx.yyy:func.smoke",
@@ -171,11 +171,11 @@ def test_compile_expands_rules_and_tc_include_graphs_in_global_order(
         "+ESIM_DEMO_CASE=smoke",
         "+CLI=1",
     )
-    assert compiled.effective_tc.ff.hooks.before == (
+    assert compiled.effective_tc.ff.hooks.pre == (
         "source $DV_HOME/dtb_common/env/common_setup.sh && "
         'echo "common ff setup complete"',
     )
-    assert compiled.effective_tc.run.hooks.before == (
+    assert compiled.effective_tc.run.hooks.pre == (
         "source $DV_HOME/dtb_common/env/common_setup.sh && "
         'echo "xxx.yyy base testcase setup complete"',
         "source $DV_HOME/xxx/yyy/env/setup.sh && "
@@ -191,7 +191,7 @@ def test_compile_maps_three_step_build_and_elaborate_cli_arguments(
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     run_request = RunRequest(
         tc_selector="xxx.zzz:func.smoke",
@@ -249,7 +249,7 @@ def test_complete_tc_demo_composes_every_configuration_layer(
     yyy_home = dv_home / "xxx/yyy"
     environment = {
         "DV_HOME": str(dv_home),
-        "DV_TMP": str(tmp_path / "runs"),
+        "SIM_TMP": str(tmp_path / "runs"),
         "ESIM_DEMO_CONFIG_ROOT": str(yyy_home),
         "ESIM_DEMO_YYY_RULES": "$ESIM_DEMO_CONFIG_ROOT/rules",
         "ESIM_DEMO_YYY_TESTS": "${ESIM_DEMO_CONFIG_ROOT}/tests",
@@ -332,35 +332,35 @@ def test_complete_tc_demo_composes_every_configuration_layer(
         "+ESIM_DEMO_CASE=complete",
         "+CLI=1",
     )
-    build_before = compiled.effective_tc.build.hooks.before
+    build_before = compiled.effective_tc.build.hooks.pre
     assert build_before == (
-        'echo "yyy rules-left build before"',
-        'echo "yyy rules-entry build before"',
-        'echo "yyy testcase-base build before"',
-        'echo "yyy testcase-entry build before"',
+        'echo "yyy rules-left build pre"',
+        'echo "yyy rules-entry build pre"',
+        'echo "yyy testcase-base build pre"',
+        'echo "yyy testcase-entry build pre"',
     )
     assert compiled.effective_tc.build.hooks.continue_on_error is True
-    ff_before = compiled.effective_tc.ff.hooks.before
+    ff_before = compiled.effective_tc.ff.hooks.pre
     assert ff_before == (
         "source $DV_HOME/dtb_common/env/common_setup.sh && "
         'echo "common ff setup complete"',
-        'echo "yyy rules-entry ff before"',
-        'echo "yyy testcase-entry ff before"',
+        'echo "yyy rules-entry ff pre"',
+        'echo "yyy testcase-entry ff pre"',
     )
-    ff_after = compiled.effective_tc.ff.hooks.after
+    ff_after = compiled.effective_tc.ff.hooks.post
     assert ff_after == (
-        'echo "yyy rules-entry ff after"',
-        'echo "yyy testcase-entry ff after"',
+        'echo "yyy rules-entry ff post"',
+        'echo "yyy testcase-entry ff post"',
     )
-    build_after = compiled.effective_tc.build.hooks.after
+    build_after = compiled.effective_tc.build.hooks.post
     assert build_after == (
-        'echo "yyy rules-right build after"',
-        'echo "yyy rules-entry build after"',
-        'echo "yyy testcase-extended build after"',
-        'echo "yyy testcase-entry build after"',
+        'echo "yyy rules-right build post"',
+        'echo "yyy rules-entry build post"',
+        'echo "yyy testcase-extended build post"',
+        'echo "yyy testcase-entry build post"',
     )
-    assert compiled.effective_tc.run.hooks.before
-    assert compiled.effective_tc.run.hooks.after
+    assert compiled.effective_tc.run.hooks.pre
+    assert compiled.effective_tc.run.hooks.post
     assert compiled.ignored_fields == ()
     assert [
         (diagnostic.source, diagnostic.include_chain)
@@ -411,7 +411,7 @@ flow: two-step
 ff:
   timeout: 10
   hooks:
-    before: []
+    pre: []
     enabled: true
 build:
   args: []
@@ -430,7 +430,7 @@ run:
         encoding="utf-8",
     )
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     request = RunRequest(tc_selector="chip.core:smoke")
 
@@ -469,7 +469,7 @@ build:
     - '-P "$BUILD_VALUE" $$unit'
 run:
   hooks:
-    before:
+    pre:
       - echo $BUILD_VALUE $$unit
 """,
         encoding="utf-8",
@@ -478,7 +478,7 @@ run:
     compiler = ConfigurationCompiler(
         environment={
             "DV_HOME": str(dv_home),
-            "DV_TMP": str(tmp_path / "runs"),
+            "SIM_TMP": str(tmp_path / "runs"),
             "BUILD_VALUE": "$INNER_VALUE",
             "INNER_VALUE": "alpha beta",
         }
@@ -494,7 +494,7 @@ run:
         "alpha beta",
         "$unit",
     )
-    assert compiled.effective_tc.run.hooks.before == ("echo $BUILD_VALUE $$unit",)
+    assert compiled.effective_tc.run.hooks.pre == ("echo $BUILD_VALUE $$unit",)
 
 
 def test_phase_hooks_append_command_lists_and_inherit_shared_continue_on_error(
@@ -527,14 +527,14 @@ build:
 include: [./base.rules]
 build:
   hooks:
-    before:
+    pre:
       - echo entry
 """,
         encoding="utf-8",
     )
     (tests_directory / "smoke.tc").write_text("{}\n", encoding="utf-8")
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     request = RunRequest(tc_selector="chip.core:smoke")
 
@@ -543,11 +543,11 @@ build:
     )
 
     hooks = compiled.effective_tc.build.hooks
-    assert hooks.before == ("echo base", "echo entry")
-    assert hooks.after == ()
+    assert hooks.pre == ("echo base", "echo entry")
+    assert hooks.post == ()
     assert hooks.continue_on_error is True
     assert yaml.safe_load(compiled.tc_yaml)["build"]["hooks"] == {
-        "before": ["echo base", "echo entry"],
+        "pre": ["echo base", "echo entry"],
         "continue_on_error": True,
     }
 
@@ -573,7 +573,7 @@ simulator: vcs
 flow: two-step
 build:
   hooks:
-    before:
+    pre:
       - echo build
     continue_on_error: {spelling}
 """,
@@ -581,7 +581,7 @@ build:
     )
     (tests_directory / "smoke.tc").write_text("{}\n", encoding="utf-8")
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     request = RunRequest(tc_selector="chip.core:smoke")
 
@@ -599,7 +599,7 @@ def test_compile_renders_resolved_rules_and_effective_tc_snapshots(
     shutil.copytree(fixture, project)
     dv_home = project / "dv"
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     request = RunRequest(
         tc_selector="xxx.yyy:func.smoke",
@@ -641,10 +641,10 @@ def test_compile_renders_resolved_rules_and_effective_tc_snapshots(
     [
         ("run: null", "run"),
         ("run:\n  hooks: null", "run.hooks"),
-        ("run:\n  hooks:\n    before: null", "run.hooks.before"),
+        ("run:\n  hooks:\n    pre: null", "run.hooks.pre"),
         (
-            "run:\n  hooks:\n    before:\n      commands: [echo old]",
-            "run.hooks.before",
+            "run:\n  hooks:\n    pre:\n      commands: [echo old]",
+            "run.hooks.pre",
         ),
     ],
 )
@@ -673,7 +673,7 @@ flow: two-step
     )
     (tests_directory / "smoke.tc").write_text("{}\n", encoding="utf-8")
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     request = RunRequest(tc_selector="chip.core:smoke")
 
@@ -709,7 +709,7 @@ def test_duplicate_filelists_report_every_source_and_include_chain(
     )
     (tests_directory / "smoke.tc").write_text("{}\n", encoding="utf-8")
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     request = RunRequest(tc_selector="chip.core:smoke")
 
@@ -747,7 +747,7 @@ def test_compile_rejects_tc_without_a_top_level_mapping(
     )
     (tests_directory / "smoke.tc").write_text(tc_content, encoding="utf-8")
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     request = RunRequest(tc_selector="chip.core:smoke")
 
@@ -795,7 +795,7 @@ def test_compile_rejects_explicit_null_string_field(
     tc_content = f"{field}: null\n" if source_role == "tc" else "{}\n"
     (tests_directory / "smoke.tc").write_text(tc_content, encoding="utf-8")
     compiler = ConfigurationCompiler(
-        environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+        environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
     )
     request = RunRequest(tc_selector="chip.core:smoke")
 

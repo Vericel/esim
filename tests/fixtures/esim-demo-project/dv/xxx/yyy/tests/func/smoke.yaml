@@ -12,7 +12,7 @@ run:
   args:
     - +ESIM_DEMO_CASE=smoke
   hooks:
-    before:
+    pre:
       - source $DV_HOME/xxx/yyy/env/setup.sh && echo "xxx.yyy smoke testcase setup complete"
-    after:
+    post:
       - echo "xxx.yyy smoke testcase post-processing complete"

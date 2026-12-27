@@ -1,6 +1,6 @@
 # esim User Guide
 
-`esim` 是面向 Synopsys VCS 的单用例 EDA 仿真运行器。它从一个 TC 入口和
+`esim` 是面向 Synopsys VCS 的 EDA 仿真运行器，支持单用例和回归。单用例从一个 TC 入口和
 一个 Rules 入口出发，按 Rules→TC→CLI 合并 YAML，在固定仿真目录中执行
 ff→build→run，并保存配置、日志、waiver 和结果快照。本指南面向 Linux/WSL2
 上的 TC 作者和仿真使用者。
@@ -9,7 +9,7 @@ ff→build→run，并保存配置、日志、waiver 和结果快照。本指南
 
 ### 了解 esim {#overview}
 
-一次 esim invocation 只运行一个 Effective TC：
+单用例模式运行一个 Effective TC。流程如下。
 
 ```text
 TC selector + Rules selector
@@ -25,7 +25,7 @@ tc.yaml / rules.yaml / result.yaml / 完整日志
 ```
 
 首版只实现 VCS adapter，支持 two-step 和 three-step。esim 不是 Makefile
-或通用任务编排器：YAML 不提供 suite/regression、任意 cwd、timeout、全局
+或通用任务编排器：TC/Rules 不提供回归列表、任意 cwd、timeout、全局
 environment、enabled、prepare、on_failure 或 finalize。
 
 ### 安装与环境 {#install}
@@ -50,11 +50,13 @@ ff --help
 
 ```bash
 export DV_HOME=/proj/aaa/dv
-export DV_TMP=/proj/aaa/dv_tmp
+export SIM_TMP=/proj/aaa/sim_tmp
 ```
 
-- `$DV_HOME` 是 TC、Rules、环境脚本和 testbench 的项目根。
-- `$DV_TMP` 是仿真目录根，运行时产物不会写回源码目录。
+- `$DV_HOME` 是 TC、Rules、环境脚本和 testbench 的项目根。若 `DV_HOME` 未设置或为空，`esim` 和 `esim check` 使用启动时的当前目录作为 `DV_HOME`，并打印一条包含该绝对路径的 WARNING。该值也用于配置展开、FF、hooks 和仿真工具。 例如在包含 `top/` 的 `dv/` 目录内可直接执行 `esim top:func.demo`。
+- 仿真目录根可选。优先使用非空的 `SIM_TMP`。当它未设置或为空时，esim 打印一条 WARNING，指出实际使用的仿真根目录。若 `PROJ_DIR` 非空，使用 `$PROJ_DIR/sim_tmp`，否则使用启动 esim 时工作目录下的 `sim_tmp`。
+
+下文路径中的 `$SIM_TMP` 表示实际使用的根目录。回退不会设置调用方 Shell 的环境变量。
 
 ### 项目目录 {#project-layout}
 
@@ -104,8 +106,90 @@ esim /proj/aaa/dv/xxx/yyy/tests/func/smoke.tc \
 检查：
 
 ```bash
-cat "$DV_TMP/xxx.yyy/default/func.smoke/result.yaml"
+cat "$SIM_TMP/xxx.yyy/default/func.smoke/result.yaml"
 ```
+
+### 用例回归 {#regression}
+
+把 `aaa.regr` 放在 `$DV_HOME` 下的 DTB 目录或其子目录。短名 `func.reset`
+使用最近一个含 `tests/` 的上级目录作为 DTB。在其他位置可写完整的
+`xxx.yyy:func.reset` 或绝对 TC 路径。文件只含一个顶层键 `regr`。
+
+```yaml
+regr:
+  - {tc: func.smoke}
+  - {tc: func.reset, repeat: 10, rules: it}
+```
+
+```bash
+esim aaa.regr
+esim aaa.regr -f coverage
+esim aaa.regr -f coverage -g grouped.regr
+esim grouped.regr
+```
+
+前两条命令分别执行 11 次完整流程。`repeat` 必须是正整数，默认 1。
+列表、分离模式和生成模式都先使用命令行 `-f`，其次使用文件中的 `rules`，
+最后查找 `default`（优先 `default.rules`）。被覆盖的 Rules 不会加载。
+
+`-g` 或 `--generate` 只分析列表并输出分组摘要，不创建批次目录、不执行工具或抽取种子。
+生成文件写入实际生效的 Rules。
+输出必须与输入是不同文件，注意链接及文件系统的大小写规则。
+只有 Rules 入口、simulator、flow、filelist、ff 和合并后的编译、展开配置
+（含参数顺序和 hooks）一致才共享编译。run 参数、seed、日志、waiver 和次数
+不影响分组。若两条用例仅运行参数不同，第三条命令生成如下内容。
+
+```yaml
+regr:
+  build:
+    - {name: build_001, tc: func.smoke, rules: coverage}
+  run:
+    - {tc: func.smoke, build: build_001, repeat: 1}
+    - {tc: func.reset, build: build_001, repeat: 10}
+```
+
+第四条命令按生成文件中的 coverage 编译一次，依次仿真 11 次。
+如执行 `esim grouped.regr -f it`，所有编译组及其运行项都改用 `it`，并重新校验编译兼容性。
+单组可省略 `name` 和运行项的 `build`。多组须有唯一名称并显式引用。
+编译项可只写 `{rules: coverage}`，此时运行 TC 不能改变 Rules 的编译配置。
+运行项继承组 Rules。输入错误或配置已不兼容时退出 2，修正后从原列表重新生成。
+编译失败只跳过依赖该组的运行。全部通过退出 0，执行失败退出 1。
+
+回归只接受 `-f`、`-g/--generate` 和 `--debug`。两种运行模式都使用整批的本地提交时间（与日志中的 `Submission Time` 同源）。
+批次目录直接建在 `$SIM_TMP` 下。变量为空或未设置时使用 `${PROJ_DIR:-$PWD}/sim_tmp`。
+目录格式为 `regr_YYYY__HH_MM__SS_cc`，不含月日。`cc` 截取秒的小数前两位，不足两位补零。
+例如 2026 年 19:25:22.109 提交，编译组名为 `aaa`，重复两次的目录如下。
+
+```text
+$SIM_TMP/regr_2026__19_25__22_10/
+├── build_aaa/
+├── xxx.yyy:func.smoke/
+└── xxx.yyy:func.smoke_2/
+```
+
+批次目录原子创建，重名依次追加 `_2`、`_3`，不会清理旧批次。
+只有分离模式有编译目录。组名已有 `build_` 前缀时直接使用，如 `build_001`。
+组名不能含路径分隔符或冒号，不能为 `.`、`..`，加前缀后也不能重名。
+运行目录使用解析后的完整 TC 名，短名和绝对路径都转换为 `dtb:test`。
+同名运行跨组统一编号，首次不加后缀，重复时跳过其他 TC 的原名。
+例如存在 `func.smoke_2` 时，第二次 `func.smoke` 使用 `func.smoke_3` 后缀形式。
+列表模式在含冒号的目录内用 `vcs -o simv` 编译，避免 VCS 拒绝带冒号的输出参数。
+
+随机种子在同次回归内不重复，覆盖原有
+`+ntb_random_seed` 或 `+ntb_random_seed_automatic`。复现时查看对应
+`result.yaml` 的 `seed` 和 run 命令，在相同环境和产物下使用相同参数。
+日志和输入快照保存在该次运行目录。终端逐次显示结果、种子和目录，最后显示通过数与总数。
+
+分离模式在每组编译成功后记录构建目录的顶层条目。仿真直接调用组内的
+`simv`。当次运行和后处理都结束后，即使运行失败，esim 也会在已创建的
+运行目录中逐项补上相对软链接，例如 `simv -> ../build_aaa/simv`。
+链接包括 `flattened.f`、编译日志、`simv.daidir/`、三步流的 `vlogan.log`
+和构建阶段 hook 创建的文件及目录。运行期间的 hook 看不到这些补链。
+
+配置、结果、waiver、运行日志、`esim.log`、当次生成的波形和 Verdi 启动脚本保留在本地。若运行产生同名条目，
+esim 保留本地条目并警告。源条目丢失或链接创建失败时也会警告，不改变仿真判定。
+**通过链接修改文件或清理目录内容会影响整组运行。** 清理单次运行时只删除该次
+运行目录，不要跟随软链接。移动结果时请保留编译目录与运行目录的相对位置。
 
 ## 第二章 选择器与配置模型 {#selectors-and-configuration}
 
@@ -212,10 +296,26 @@ include:
 → CLI 阶段参数
 ```
 
-phase args 和 before/after 命令列表依次追加并保留重复；tags 追加后稳定去重；
+phase args 和 pre/post 命令列表依次追加并保留重复；tags 追加后稳定去重；
 phase 的 `hooks.continue_on_error` 由后层显式值覆盖，缺省为 `false`。
 
 ## 第三章 仿真流程 {#simulation-flow}
+
+### 终端输出 {#terminal-output}
+
+每次完整运行、keep 或单阶段执行都会在仿真目录重新生成 `esim.log`，只记录 esim 自身的日志消息。工具与 hook 输出分别保存在各阶段日志中。同一 hook 组的多条 shell 命令按执行顺序合并标准输出和错误输出。`esim check` 向 `esim.log` 追加本次记录，文件缺失时自动创建。日志在锁定并准备好仿真目录后开始记录，包括此后发生的配置错误。
+
+默认运行时，esim 在每个实际执行的工具和非空 hook 组开始时用 NOTE 打印 `[阶段名] Phase Start`。成功时用 NOTE 打印 `[阶段名] Phase Complete`，命令失败或日志检查未通过时用 ERROR 打印 `[阶段名] Phase Aborted`。每条阶段标记都显示 `[HH:MM:SS]` 时间戳，同一秒内也完整显示。相邻阶段之间空一行。
+工具和 hook 的标准输出与错误输出在收到时原样显示，工具内部缓冲可能延迟显示。
+FF 默认以 INFO 显示输入文件、filelist 读取与嵌套展开、源码路径解析和展平结果。
+每条 Phase Complete 或 Phase Aborted 后先用 INFO 打印该阶段的实际耗时（如 `[BUILD.PRE] Elapsed Time: 1.234 s`，包含等待时间），再用 INFO 显示该阶段日志的绝对路径，例如 `[BUILD.PRE] Log: /path/to/pre_build.log`，再空一行进入下一阶段。失败时仍显示当前阶段的结束标记，跳过的阶段没有标记。
+esim 和 `esim check` 在结果行前显示字符画，彩色终端中 PASS 为绿色，FAIL 为红色。路径下方依次显示提交时间（`Submission Time`）、完成时间（`Completion Time`）和总耗时（`Total Elapsed Time`），并以 INFO 级别写入 `esim.log`。前两项采用本地时间 `YYYY-MM-DD HH:MM:SS`，总耗时以秒为单位，保留三位小数，包含配置准备和阶段间等待。`esim check` 不打印这三项。PASS 字符画下方用 `Path: <仿真目录>` 显示路径。NOT_RUN 不显示字符画，保留原有状态行。
+
+FAIL 字符画下方依次显示 First Error、仿真目录绝对路径（Path）和失败阶段日志绝对路径（Log）。首条未豁免的错误附带日志行号和缩进的上下文，最多显示 12 行。若命令失败但未匹配到错误，显示 FF 诊断或命令退出码。
+
+esim 和 `esim check` 默认隐藏 Log Summary，仅在使用 `--debug` 时在末尾打印一次 Log Summary，统计 onelog 各级别消息。直接转发的工具和 hook 输出不计入汇总。
+
+安装时需要 `onelogg>=0.1.4,<0.2`。
 
 ### two-step 配置 {#two-step}
 
@@ -240,7 +340,7 @@ build:
   args:
     - -full64 -sverilog -top top_tb
   hooks:
-    after:
+    post:
       - python $DV_HOME/xxx/yyy/tb/check_build.py
 
 run:
@@ -279,7 +379,7 @@ flow: three-step
 
 build:
   hooks:
-    before:
+    pre:
       - echo build-ready
   analyze:
     args:
@@ -296,10 +396,10 @@ run:
 three-step 不允许直接 `build.args`。执行顺序固定为：
 
 ```text
-build.before
-→ analyze.before → analyze → analyze log check → analyze.after
-→ elaborate.before → elaborate → elaborate log check → elaborate.after
-→ build.after
+build.pre
+→ analyze.pre → analyze → analyze log check → analyze.post
+→ elaborate.pre → elaborate → elaborate log check → elaborate.post
+→ build.post
 ```
 
 任一用户 hook、主命令或日志检查失败都会截断其后用户节点；esim 自身的
@@ -336,22 +436,23 @@ ff、two-step build、three-step 外层 build、analyze、elaborate 和 run 均�
 ```yaml
 run:
   hooks:
-    before:
+    pre:
       - source $DV_HOME/xxx/yyy/env/setup.sh && echo ready
       - csh -f -c 'source setup.csh; ./prepare.csh'
-    after:
+    post:
       - python post_process.py --mode check
     continue_on_error: false
 ```
 
 - `hooks` 是可选 mapping，空 mapping 合法。
-- `before`/`after` 必须是字符串列表，不能使用标量简写。
+- 同一 hooks 节点中，同一时机只能配置一个字段名，重复指定新旧名称会报错。
+- `pre`/`post` 必须是字符串列表，不能使用标量简写。
 - 每条 command 必须是非空单行字符串。
 - 每条 command 在仿真目录中由独立的
   `/bin/bash -o pipefail -c <command>` 执行。
 - 同一 hook 的 commands 不共享 `cd`、export 或 shell function。
 - 需要 csh/zsh 时在 command 中显式调用，或执行带 shebang 的脚本。
-- phase 级 `continue_on_error: true` 同时作用于 before/after，只会继续当前列表的剩余命令；hook 最终仍失败，
+- phase 级 `continue_on_error: true` 同时作用于 pre/post，只会继续当前列表的剩余命令；hook 最终仍失败，
   不进入后续节点。Command failure 不能被 waiver 放过。
 - 合并后没有 command 的 hook 不执行，也不产生空日志。
 
@@ -359,16 +460,16 @@ run:
 
 ### 仿真目录与锁 {#simulation-directory}
 
-目标目录固定为：
+单个 TC 的目标目录如下。批量运行的目录见第一章「用例回归」。
 
 ```text
-$DV_TMP/<dotted-dtb-key>/<rules-file-stem>/<dotted-test-key>/
+$SIM_TMP/<dotted-dtb-key>/<rules-file-stem>/<dotted-test-key>/
 ```
 
 例如：
 
 ```text
-$DV_TMP/xxx.yyy/default/func.smoke/
+$SIM_TMP/xxx.yyy/default/func.smoke/
 ```
 
 所有命令都以该目录为工作目录。YAML 不能覆盖 cwd；args/commands 中的相对
@@ -394,7 +495,7 @@ esim xxx.yyy:func.smoke -a build -b "-debug_access+all"
 ```
 
 - 隐含 `--keep`，复用兼容且可读的 `flattened.f`，只重做 build。
-- two-step 只允许 `-b`；three-step 允许 `-b/-e`；`-r` 非法。
+- two-step 只允许 `-b`；three-step 允许 `-b/-e`；`-r` 和 `-d` 非法。
 - build 成功后 status 为 `NOT_RUN`，CLI 返回 0，并保留既有主仿真日志。
 
 #### run action
@@ -404,7 +505,7 @@ esim xxx.yyy:func.smoke -a run -r "+ntb_random_seed=18"
 ```
 
 - 要求 ff/filelist/build 上游配置兼容且 simulator build artifact 有效。
-- 只允许 `-r`，只执行 run，并得到 PASS 或 FAIL。
+- 阶段参数只允许 `-r` 和 `-d`，只执行 run，并得到 PASS 或 FAIL。
 
 Stage action 会重新解析当前 TC/Rules，并在兼容性校验成功后更新快照。esim
 不 hash HDL、header 或 `-y` library；选择 action 即表示用户确认未执行的
@@ -434,6 +535,7 @@ vcs <merged-elaborate-argv> -o <absolute-simv> \
 ```
 
 esim 在进程内调用共享 ff engine，固定生成 `flattened.f` 和 `ff.log`。VCS
+若当前目录名含冒号，编译或展开使用当前工作目录下的 `-o simv`。
 build artifact 固定为 `simv` 及其关联目录。用户 args 中出现会覆盖受管输入、
 输出或日志的 `-f/-o/-l` 时执行前退出 2。
 
@@ -443,11 +545,12 @@ build artifact 固定为 `simv` 及其关联目录。用户 args 中出现会覆
 
 | 节点 | 日志 |
 |---|---|
+| esim 自身 | `esim.log` |
 | ff | `ff.log` |
 | three-step analyze | `vlogan.log` |
 | two-step build / three-step elaborate | `vcs.log` |
 | run | `simv.log` |
-| hook before / after | `pre_<phase>.log` / `post_<phase>.log` |
+| hook pre / post | `pre_<phase>.log` / `post_<phase>.log` |
 
 同一 hook 的 commands 依次写入同一日志。受管日志每次覆盖、不追加；没有
 执行的 hook 不生成空日志。
@@ -497,16 +600,55 @@ CLI 入口文件 stem，不读取源 YAML 的 name。
 ```text
 rules.yaml  tc.yaml  result.yaml
 waive.txt  exclude.txt
-flattened.f  ff.log  vcs.log  vlogan.log  simv.log
+esim.log  flattened.f  ff.log  vcs.log  vlogan.log  simv.log
 pre_<phase>.log  post_<phase>.log
 ```
+
+### 用 Verdi 查看本次波形 {#runverdi}
+
+如果测试平台使用 `$test$plusargs("dump")` 控制波形输出，可以在完整运行或单独仿真时使用 `-d`。
+
+```bash
+esim xxx.yyy:func.smoke -d
+esim xxx.yyy:func.smoke -a run -d
+```
+
+每个 `-d` 等价于同位置的 `-r +dump`，无需参数。默认不追加 `+dump`。
+波形格式、文件名和所需辅助文件由测试平台决定。`ff -d` 仍用于定义宏。
+
+VCS 的 `simv` 返回后，仿真目录中会生成两个可独立执行的脚本。
+
+| 命令 | 有本次波形 | 无本次波形 |
+| --- | --- | --- |
+| `./runverdi` | 加载设计和波形 | 只加载设计 |
+| `./startverdi` | 只传入波形 | 直接执行 `verdi` |
+
+请确保 `verdi` 在 PATH 中。只有 `runverdi` 要求编译生成带 KDB 的 `simv.daidir`。如需波形请按测试平台要求开启 FSDB dump。
+esim 默认不加 `-kdb`。需要时可在 two-step 使用 `-b "-kdb"`，
+在 three-step 使用 `-b "-kdb" -e "-kdb"`。已有 Rules 提供该参数时无需重复添加。
+
+回归时，在 Rules 或 TC 的 `run.args` 中添加 `+dump` 来请求波形，在 Rules 中配置所需的 `-kdb`。
+分离模式请等运行和后处理结束，`simv.daidir` 软链接就绪后再从对应运行目录启动 Verdi。例如：
+
+```bash
+cd "$SIM_TMP/regr_2026__19_25__22_10/xxx.yyy:func.smoke"
+./runverdi     # 加载设计和本次波形
+# 或执行 ./startverdi 只查看本次波形
+```
+
+完整运行、`--keep` 和 `-a run` 都会在 simv 返回后、run.post 前更新脚本，
+包括仿真 FAIL 的情况。两个脚本都用 `-ssf` 加载本次仿真在目录顶层
+新增或修改的所有普通 `*.fsdb` 文件，按文件名排序，跳过未变化的旧文件。
+脚本会跳过已移走的波形。没有可加载的波形时，两个脚本都省略 `-ssf`。
+若缺少设计目录 `simv.daidir`，只有 `runverdi` 会报错并退出 1。
+仅编译、编译失败、run.pre 阻断和 `esim check` 不生成新脚本。
 
 ### 独立日志重检 {#recheck}
 
 更新 waiver 后可以只重判既有仿真主日志：
 
 ```bash
-esim check /proj/aaa/dv_tmp/xxx.yyy/default/func.smoke
+esim check /proj/aaa/sim_tmp/xxx.yyy/default/func.smoke
 ```
 
 `check` 获取同一把锁，重新读取快照、合并 waiver，并且只重检 adapter 指定
@@ -560,13 +702,16 @@ result 状态并返回 0；不会拿 build/hook 日志代替仿真结论。
 | two-step build 参数 | `-b FRAGMENT` |
 | three-step analyze/elaborate 参数 | `-b FRAGMENT -e FRAGMENT` |
 | run 参数 | `-r FRAGMENT` |
+| 请求输出波形 | `-d`，等价于 `-r +dump` |
 | 保留 cache 的完整运行 | `-k` |
 | 只做 build/run | `-a build` / `-a run` |
 | 只重检主日志 | `esim check <absolute-sim-dir>` |
 | TC | `$DV_HOME/<dtb>/tests/**/*.tc|yaml` |
 | Rules | `$DV_HOME/<dtb>/rules/*.rules|yaml` 或 `dtb_common/rules/` |
 | waiver | 两层 `rules/waive.txt`、`exclude.txt` |
-| 运行目录 | `$DV_TMP/<dtb-key>/<rules-key>/<test-key>/` |
+| 生成分组 | `esim aaa.regr -f coverage -g grouped.regr` |
+| 回归运行目录 | `$SIM_TMP/regr_YYYY__HH_MM__SS_cc/<dtb-key>:<test-key>/` |
+| 单跑目录 | `$SIM_TMP/<dtb-key>/<rules-key>/<test-key>/` |
 
 filelist 规则见 [ff User Guide](ff-user-guide.md)。`.tc`/`.rules` 的 VS Code 和
 Vim/gVim 文件关联见 [编辑器支持](../../tools/editors/README.md)。

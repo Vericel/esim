@@ -84,7 +84,7 @@ def test_check_rebuilds_waivers_and_preserves_recorded_run_command_failure(
     application = EsimApplication(
         environment={"DV_HOME": str(dv_home)},
         configuration=ConfigurationCompiler(
-            environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+            environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
         ),
         workspaces=WorkspaceManager(),
         execution=ExecutionEngine(process_runner=runner, log_policy=policy),
@@ -157,7 +157,7 @@ def test_check_warns_and_preserves_status_when_the_primary_log_is_missing(
     application = EsimApplication(
         environment={"DV_HOME": str(dv_home)},
         configuration=ConfigurationCompiler(
-            environment={"DV_HOME": str(dv_home), "DV_TMP": str(tmp_path / "runs")}
+            environment={"DV_HOME": str(dv_home), "SIM_TMP": str(tmp_path / "runs")}
         ),
         workspaces=WorkspaceManager(),
         execution=ExecutionEngine(process_runner=runner, log_policy=policy),

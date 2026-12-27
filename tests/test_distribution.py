@@ -104,7 +104,7 @@ def test_wheel_uses_typed_onelogg_dependency(tmp_path: Path) -> None:
         metadata = archive.read(metadata_name).decode("utf-8")
 
     assert "ff/_vendor/onelog.py" not in names
-    assert "Requires-Dist: onelogg<0.2,>=0.1.2" in metadata
+    assert "Requires-Dist: onelogg<0.2,>=0.1.4" in metadata
     assert "Requires-Dist: PyYAML<7,>=6.0" in metadata
 
 

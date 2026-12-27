@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,6 +37,7 @@ class PreparedRun:
     waivers: CompiledWaivers
     hooks: ExecutionHooks = field(default_factory=ExecutionHooks)
     environment: Mapping[str, str] | None = None
+    fresh_build: bool = False
 
 
 @dataclass(frozen=True)
@@ -56,22 +58,43 @@ class ExecutionReport:
 Flattener = Callable[[FlattenRequest], FlattenResult]
 
 
+@dataclass
+class _StageResult:
+    passed: bool = False
+
+
 class ExecutionEngine:
     def __init__(
         self,
         *,
         process_runner: ProcessRunner,
         log_policy: LogPolicy,
+        note: Callable[[str, Path | None, bool], None] | None = None,
         flattener: Flattener = flatten_filelist,
     ) -> None:
         self._process_runner = process_runner
         self._log_policy = log_policy
         self._flattener = flattener
+        self._note = note
+
+    @contextmanager
+    def _stage(self, name: str, log_path: Path) -> Generator[_StageResult, None, None]:
+        result = _StageResult()
+        if self._note is not None:
+            self._note(name, None, False)
+        try:
+            yield result
+        finally:
+            if self._note is not None:
+                self._note(name, log_path, not result.passed)
 
     def execute(self, run: PreparedRun) -> ExecutionReport:
         commands: list[CommandRecord] = []
         evaluations: list[LogEvaluation] = []
-        if run.action is Action.FULL and not self._execute_ff(
+        if (
+            run.action is Action.FULL
+            or (run.action is Action.BUILD and run.fresh_build)
+        ) and not self._execute_ff(
             run,
             commands,
             evaluations,
@@ -98,28 +121,30 @@ class ExecutionEngine:
         if not self._hook(
             run,
             "ff",
-            "before",
-            run.hooks.ff.before,
+            "pre",
+            run.hooks.ff.pre,
             run.hooks.ff.continue_on_error,
             commands,
             evaluations,
         ):
             return False
-        command_passed = self._flatten(run, commands)
-        log_passed = self._evaluate_log(
-            run,
-            "ff",
-            run.layout.ff_log,
-            None,
-            evaluations,
-        )
-        if not command_passed or not log_passed:
+        with self._stage("FF", run.layout.ff_log) as stage:
+            command_passed = self._flatten(run, commands)
+            log_passed = self._evaluate_log(
+                run,
+                "ff",
+                run.layout.ff_log,
+                None,
+                evaluations,
+            )
+            stage.passed = command_passed and log_passed
+        if not stage.passed:
             return False
         return self._hook(
             run,
             "ff",
-            "after",
-            run.hooks.ff.after,
+            "post",
+            run.hooks.ff.post,
             run.hooks.ff.continue_on_error,
             commands,
             evaluations,
@@ -134,8 +159,8 @@ class ExecutionEngine:
         if not self._hook(
             run,
             "build",
-            "before",
-            run.hooks.build.before,
+            "pre",
+            run.hooks.build.pre,
             run.hooks.build.continue_on_error,
             commands,
             evaluations,
@@ -146,8 +171,8 @@ class ExecutionEngine:
             if step.phase != "build" and not self._hook(
                 run,
                 step.phase,
-                "before",
-                phase_hooks.before,
+                "pre",
+                phase_hooks.pre,
                 phase_hooks.continue_on_error,
                 commands,
                 evaluations,
@@ -158,8 +183,8 @@ class ExecutionEngine:
             if step.phase != "build" and not self._hook(
                 run,
                 step.phase,
-                "after",
-                phase_hooks.after,
+                "post",
+                phase_hooks.post,
                 phase_hooks.continue_on_error,
                 commands,
                 evaluations,
@@ -170,8 +195,8 @@ class ExecutionEngine:
         return self._hook(
             run,
             "build",
-            "after",
-            run.hooks.build.after,
+            "post",
+            run.hooks.build.post,
             run.hooks.build.continue_on_error,
             commands,
             evaluations,
@@ -185,31 +210,28 @@ class ExecutionEngine:
     ) -> bool:
         if not self._artifacts_valid(run.simulator_plan):
             return False
-        return (
-            self._hook(
-                run,
-                "run",
-                "before",
-                run.hooks.run.before,
-                run.hooks.run.continue_on_error,
-                commands,
-                evaluations,
-            )
-            and self._tool(
-                run,
-                run.simulator_plan.run_step,
-                commands,
-                evaluations,
-            )
-            and self._hook(
-                run,
-                "run",
-                "after",
-                run.hooks.run.after,
-                run.hooks.run.continue_on_error,
-                commands,
-                evaluations,
-            )
+        if not self._hook(
+            run,
+            "run",
+            "pre",
+            run.hooks.run.pre,
+            run.hooks.run.continue_on_error,
+            commands,
+            evaluations,
+        ):
+            return False
+        plan = run.simulator_plan
+        with plan.run_context(run.layout.directory):
+            if not self._tool(run, plan.run_step, commands, evaluations):
+                return False
+        return self._hook(
+            run,
+            "run",
+            "post",
+            run.hooks.run.post,
+            run.hooks.run.continue_on_error,
+            commands,
+            evaluations,
         )
 
     @staticmethod
@@ -269,29 +291,31 @@ class ExecutionEngine:
         commands: list[CommandRecord],
         evaluations: list[LogEvaluation],
     ) -> bool:
-        result = self._process_runner.run(
-            CommandSpec(
-                argv=step.argv,
-                cwd=run.layout.directory,
-                log_path=step.log_path,
+        with self._stage(Path(step.argv[0]).name.upper(), step.log_path) as stage:
+            result = self._process_runner.run(
+                CommandSpec(
+                    argv=step.argv,
+                    cwd=run.layout.directory,
+                    log_path=step.log_path,
+                )
             )
-        )
-        commands.append(
-            CommandRecord(
-                node=step.phase,
-                argv=step.argv,
-                returncode=result.returncode,
-                log_path=step.log_path,
+            commands.append(
+                CommandRecord(
+                    node=step.phase,
+                    argv=step.argv,
+                    returncode=result.returncode,
+                    log_path=step.log_path,
+                )
             )
-        )
-        log_passed = self._evaluate_log(
-            run,
-            step.phase,
-            step.log_path,
-            step.detector,
-            evaluations,
-        )
-        return result.returncode == 0 and log_passed
+            log_passed = self._evaluate_log(
+                run,
+                step.phase,
+                step.log_path,
+                step.detector,
+                evaluations,
+            )
+            stage.passed = result.returncode == 0 and log_passed
+        return stage.passed
 
     def _hook(
         self,
@@ -307,36 +331,38 @@ class ExecutionEngine:
             return True
         log_path = run.layout.hook_log(phase, timing)
         command_failed = False
-        for index, command in enumerate(hook_commands):
-            argv = ("/bin/bash", "-o", "pipefail", "-c", command)
-            result = self._process_runner.run(
-                CommandSpec(
-                    argv=argv,
-                    cwd=run.layout.directory,
-                    log_path=log_path,
-                    append=index > 0,
+        with self._stage(f"{phase}.{timing}".upper(), log_path) as stage:
+            for index, command in enumerate(hook_commands):
+                argv = ("/bin/bash", "-o", "pipefail", "-c", command)
+                result = self._process_runner.run(
+                    CommandSpec(
+                        argv=argv,
+                        cwd=run.layout.directory,
+                        log_path=log_path,
+                        append=index > 0,
+                    )
                 )
-            )
-            commands.append(
-                CommandRecord(
-                    node=f"{phase}.{timing}[{index}]",
-                    argv=argv,
-                    returncode=result.returncode,
-                    log_path=log_path,
+                commands.append(
+                    CommandRecord(
+                        node=f"{phase}.{timing}[{index}]",
+                        argv=argv,
+                        returncode=result.returncode,
+                        log_path=log_path,
+                    )
                 )
+                if result.returncode != 0:
+                    command_failed = True
+                    if not continue_on_error:
+                        break
+            log_passed = self._evaluate_log(
+                run,
+                f"{phase}.{timing}",
+                log_path,
+                None,
+                evaluations,
             )
-            if result.returncode != 0:
-                command_failed = True
-                if not continue_on_error:
-                    break
-        log_passed = self._evaluate_log(
-            run,
-            f"{phase}.{timing}",
-            log_path,
-            None,
-            evaluations,
-        )
-        return not command_failed and log_passed
+            stage.passed = not command_failed and log_passed
+        return stage.passed
 
     def _evaluate_log(
         self,

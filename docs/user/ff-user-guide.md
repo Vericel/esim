@@ -38,7 +38,7 @@ python3 -m pip install \
 wheelhouse 应包含：
 
 - `esim` 0.2.0 wheel；
-- `onelogg` 0.1.2 wheel；
+- `onelogg` 0.1.4 wheel；
 - PyYAML 6.x wheel；
 - Rich 及其运行时传递依赖。
 
@@ -126,9 +126,9 @@ ff top.f --define FPGA --define USE_DDR
 
 | 命令 | 终端 | 日志文件 |
 |---|---|---|
-| `ff top.f` | WARNING / ERROR | 不生成 |
-| `ff top.f -l` | WARNING / ERROR | `./ff.log` |
-| `ff top.f -l ./my.log` | WARNING / ERROR | `./my.log` |
+| `ff top.f` | INFO / WARNING / ERROR | 不生成 |
+| `ff top.f -l` | INFO / WARNING / ERROR | `./ff.log` |
+| `ff top.f -l ./my.log` | INFO / WARNING / ERROR | `./my.log` |
 | `ff top.f --debug` | INFO / WARNING / ERROR / DEBUG | 不生成 |
 | `ff top.f --debug -l` | 完整 DEBUG 级别 | `./ff.log` |
 
@@ -339,18 +339,18 @@ CLI 宏按名称排序；其余各组保留递归展开后的原顺序和重复�
 ### 日志与错误排查 {#logging-errors}
 
 需要保留失败现场时使用 `-l`；需要观察递归读取、条件选择和路径解析时
-增加 `--debug`：
+默认显示解析过程，用 `-l` 保存日志：
 
 ```bash
-ff /proj/tb/top.f --debug -l /proj/tb/run/ff.log
+ff /proj/tb/top.f -l /proj/tb/run/ff.log
 ```
 
 典型 trace：
 
 ```text
-DEBUG reading filelist: /proj/tb/top.f
-DEBUG reading filelist: /proj/tb/blocks/core.f
-DEBUG resolved source: /proj/tb/blocks/core.f:1 -> /proj/rtl/core.sv
+INFO  reading filelist: /proj/tb/top.f
+INFO  reading filelist: /proj/tb/blocks/core.f
+INFO  resolved source: /proj/tb/blocks/core.f:1 -> /proj/rtl/core.sv
 INFO  flattened output: /proj/tb/run/flattened.f
 ```
 

@@ -11,12 +11,12 @@ build:
   args:
     - +define+EXTENDED_TC
   hooks:
-    after:
-      - echo "yyy testcase-extended build after"
+    post:
+      - echo "yyy testcase-extended build post"
 
 run:
   args:
     - '+FEATURE_LABEL="$ESIM_DEMO_LABEL" +FEATURE_SCOPE=$$unit'
   hooks:
-    before:
-      - echo "yyy testcase-extended run before"
+    pre:
+      - echo "yyy testcase-extended run pre"

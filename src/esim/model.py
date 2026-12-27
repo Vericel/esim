@@ -24,8 +24,8 @@ class RunStatus(Enum):
 
 @dataclass(frozen=True)
 class PhaseHooks:
-    before: tuple[str, ...] = ()
-    after: tuple[str, ...] = ()
+    pre: tuple[str, ...] = ()
+    post: tuple[str, ...] = ()
     continue_on_error: bool = False
 
 
@@ -53,6 +53,7 @@ class LocatedInvocation:
     entry_tc: Path
     entry_rules: Path
     identity: SimulationIdentity
+    fallback_root: Path | None = None
 
 
 @dataclass(frozen=True)

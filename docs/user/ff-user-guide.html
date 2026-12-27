@@ -430,7 +430,7 @@ source map。</p>
 <p>wheelhouse 应包含：</p>
 <ul>
 <li><code>esim</code> 0.2.0 wheel；</li>
-<li><code>onelogg</code> 0.1.2 wheel；</li>
+<li><code>onelogg</code> 0.1.4 wheel；</li>
 <li>PyYAML 6.x wheel；</li>
 <li>Rich 及其运行时传递依赖。</li>
 </ul>
@@ -554,17 +554,17 @@ ff top.f --define FPGA --define USE_DDR
 <tbody>
 <tr>
 <td><code>ff top.f</code></td>
-<td>WARNING / ERROR</td>
+<td>INFO / WARNING / ERROR</td>
 <td>不生成</td>
 </tr>
 <tr>
 <td><code>ff top.f -l</code></td>
-<td>WARNING / ERROR</td>
+<td>INFO / WARNING / ERROR</td>
 <td><code>./ff.log</code></td>
 </tr>
 <tr>
 <td><code>ff top.f -l ./my.log</code></td>
-<td>WARNING / ERROR</td>
+<td>INFO / WARNING / ERROR</td>
 <td><code>./my.log</code></td>
 </tr>
 <tr>
@@ -833,18 +833,18 @@ ff /proj/tb/top.f
 <section id="logging-errors">
 <h3>日志与错误排查</h3>
 <p>需要保留失败现场时使用 <code>-l</code>；需要观察递归读取、条件选择和路径解析时
-增加 <code>--debug</code>：</p>
+默认显示解析过程，用 <code>-l</code> 保存日志：</p>
 <div class="highlight language-bash">
 <div class="code-toolbar"><span class="code-language">Bash</span></div>
-<pre><code>ff /proj/tb/top.f --debug -l /proj/tb/run/ff.log
+<pre><code>ff /proj/tb/top.f -l /proj/tb/run/ff.log
 </code></pre>
 </div>
 <p>典型 trace：</p>
 <div class="highlight language-text">
 <div class="code-toolbar"><span class="code-language">Text</span></div>
-<pre><code>DEBUG reading filelist: /proj/tb/top.f
-DEBUG reading filelist: /proj/tb/blocks/core.f
-DEBUG resolved source: /proj/tb/blocks/core.f:1 -&gt; /proj/rtl/core.sv
+<pre><code>INFO  reading filelist: /proj/tb/top.f
+INFO  reading filelist: /proj/tb/blocks/core.f
+INFO  resolved source: /proj/tb/blocks/core.f:1 -&gt; /proj/rtl/core.sv
 INFO  flattened output: /proj/tb/run/flattened.f
 </code></pre>
 </div>

@@ -4,7 +4,7 @@ import fcntl
 import os
 import shutil
 import tempfile
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
@@ -15,6 +15,7 @@ from esim.model import SimulationIdentity
 
 
 class WorkspaceMode(Enum):
+    NEW = "new"
     CLEAN = "clean"
     KEEP = "keep"
     ACTION = "action"
@@ -37,8 +38,7 @@ class WorkspaceLayout:
     simv_log: Path
 
     def hook_log(self, phase: str, timing: str) -> Path:
-        prefix = "pre" if timing == "before" else "post"
-        return self.directory / f"{prefix}_{phase}.log"
+        return self.directory / f"{timing}_{phase}.log"
 
     @classmethod
     def for_directory(cls, directory: Path) -> WorkspaceLayout:
@@ -57,6 +57,46 @@ class WorkspaceLayout:
             vcs_log=root / "vcs.log",
             simv_log=root / "simv.log",
         )
+
+
+@dataclass(frozen=True)
+class BuildArtifacts:
+    directory: Path
+    entries: tuple[Path, ...]
+
+    @classmethod
+    def capture(cls, directory: Path) -> BuildArtifacts:
+        layout = WorkspaceLayout.for_directory(directory)
+        local = {
+            layout.rules_snapshot,
+            layout.tc_snapshot,
+            layout.result_snapshot,
+            layout.waive_file,
+            layout.exclude_file,
+            layout.simv_log,
+            directory / "esim.log",
+            layout.hook_log("run", "pre"),
+            layout.hook_log("run", "post"),
+        }
+        entries = tuple(
+            path
+            for path in sorted(directory.iterdir())
+            if path not in local and not path.match(".*.esim.lock")
+        )
+        return cls(directory, entries)
+
+    def link_into(self, directory: Path, warning: Callable[[str], None]) -> None:
+        for source in self.entries:
+            destination = directory / source.name
+            try:
+                source.lstat()
+                destination.symlink_to(os.path.relpath(source, directory))
+            except FileExistsError:
+                warning(
+                    f"keeping local run entry {destination}, skipped link to {source}"
+                )
+            except OSError as error:
+                warning(f"cannot link {destination} to {source}: {error}")
 
 
 @dataclass(frozen=True)
@@ -164,6 +204,9 @@ class WorkspaceManager:
                 "simulation directory path is not a directory\n"
                 f"  directory: {layout.directory}"
             )
+        if mode is WorkspaceMode.NEW:
+            layout.directory.mkdir()
+            return
         if mode is WorkspaceMode.CLEAN:
             if layout.directory.exists():
                 shutil.rmtree(layout.directory)
@@ -188,6 +231,7 @@ class WorkspaceManager:
 
 
 __all__ = [
+    "BuildArtifacts",
     "CachedRunState",
     "InputSnapshotBundle",
     "WorkspaceLayout",

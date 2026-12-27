@@ -21,14 +21,15 @@ def test_cli_log_flag_without_path_atomically_publishes_ff_log(
     )
 
     log_file = tmp_path / "ff.log"
-    assert (
-        completed.returncode,
-        completed.stdout,
-        completed.stderr,
-        log_file.exists(),
-        log_file.read_text(encoding="utf-8") if log_file.exists() else None,
-        (tmp_path / "app.log").exists(),
-    ) == (0, "", "", True, "", False)
+    assert completed.returncode == 0
+    assert completed.stderr == ""
+    for output in (completed.stdout, log_file.read_text(encoding="utf-8")):
+        assert "INFO" in output
+        assert "flattening input:" in output
+        assert "reading filelist:" in output
+        assert "resolved source:" in output
+        assert "flattened output:" in output
+    assert not (tmp_path / "app.log").exists()
 
 
 def test_cli_debug_emits_trace_to_terminal_without_creating_log(
@@ -50,7 +51,6 @@ def test_cli_debug_emits_trace_to_terminal_without_creating_log(
 
     terminal = completed.stdout + completed.stderr
     assert completed.returncode == 0
-    assert "DEBUG" in terminal
     assert "flattening input:" in terminal
     assert "top.f" in terminal
     assert "INFO" in terminal
@@ -60,7 +60,7 @@ def test_cli_debug_emits_trace_to_terminal_without_creating_log(
     assert not (tmp_path / "app.log").exists()
 
 
-def test_cli_debug_traces_recursive_filelist_and_source_resolution(
+def test_cli_default_traces_recursive_filelist_and_source_resolution(
     tmp_path: Path,
 ) -> None:
     source = tmp_path / "rtl" / "top.sv"
@@ -74,7 +74,7 @@ def test_cli_debug_traces_recursive_filelist_and_source_resolution(
     ff_command = Path(sys.executable).with_name("ff")
 
     completed = subprocess.run(
-        [str(ff_command), str(top_filelist), "--debug"],
+        [str(ff_command), str(top_filelist)],
         cwd=tmp_path,
         check=False,
         capture_output=True,
@@ -122,7 +122,7 @@ def test_cli_debug_and_custom_log_receive_the_same_trace_levels(
     log_content = log_file.read_text(encoding="utf-8")
     assert completed.returncode == 0
     for level, message in (
-        ("DEBUG", "flattening input:"),
+        ("INFO", "flattening input:"),
         ("INFO", "flattened output:"),
     ):
         assert level in terminal

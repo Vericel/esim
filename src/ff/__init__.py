@@ -21,8 +21,8 @@ class FlattenError(Exception):
         self.log_publish_safe = log_publish_safe
 
 
-class _DebugLogger(Protocol):
-    def debug(self, msg: str) -> None: ...
+class _InfoLogger(Protocol):
+    def info(self, msg: str) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ class FlattenRequest:
     output_filelist: Path | None = None
     predefined_macros: frozenset[str] = field(default_factory=frozenset[str])
     log_file: Path | None = None
-    logger: _DebugLogger | None = None
+    logger: _InfoLogger | None = None
     environment: Mapping[str, str] | None = None
 
 
@@ -306,7 +306,7 @@ def _flatten_lines(
     input_filelists: dict[Path, Path],
 ) -> _FlattenedSections:
     if request.logger is not None:
-        request.logger.debug(f"reading filelist: {filelist}")
+        request.logger.info(f"reading filelist: {filelist}")
     try:
         content = filelist.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as error:
@@ -527,7 +527,7 @@ def _flatten_lines(
                     "  suggestion: remove the recursive -f/-F reference"
                 )
             if request.logger is not None:
-                request.logger.debug(
+                request.logger.info(
                     f"expanding filelist: {filelist}:{line_number} -> {child_filelist}"
                 )
             if trailing_comment is not None:
@@ -707,7 +707,7 @@ def _flatten_lines(
                 "  suggestion: grant read permission to the source file"
             )
         if request.logger is not None:
-            request.logger.debug(
+            request.logger.info(
                 f"resolved source: {filelist}:{line_number} -> {resolved_source}"
             )
         annotation = _symlink_target_annotation(resolved_source)

@@ -5,13 +5,13 @@ import stat
 import sys
 import tempfile
 from collections.abc import Sequence
-from contextlib import suppress
 from pathlib import Path
 from typing import Protocol, cast
 
 from onelog import get_logger
 
-from ff import FlattenError, FlattenRequest, flatten_filelist
+from ff import FlattenError, FlattenRequest
+from ff.reporting import flatten_with_logging
 
 
 def _publish_log(temporary_log: Path, log_file: Path) -> None:
@@ -138,15 +138,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         temporary_log = Path(temporary_name)
     log = get_logger(
         __name__,
-        level=logging.DEBUG if debug else logging.WARNING,
+        level=logging.DEBUG if debug else logging.INFO,
         show_summary=False,
         gen_log=temporary_log is not None,
         log_file=str(temporary_log) if temporary_log is not None else None,
     )
 
     try:
-        log.debug(f"flattening input: {input_filelist}")
-        result = flatten_filelist(
+        flatten_with_logging(
             FlattenRequest(
                 top_filelist=input_filelist,
                 working_directory=working_directory,
@@ -155,12 +154,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     macro for macro_group in define_groups for macro in macro_group
                 ),
                 log_file=log_file,
-                logger=log,
-            )
+            ),
+            log,
         )
     except FlattenError as error:
-        with suppress(SystemExit):
-            log.fatal(str(error))
         if temporary_log is not None:
             assert log_file is not None
             if error.log_publish_safe:
@@ -175,7 +172,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             assert log_file is not None
             _publish_log(temporary_log, log_file)
         return 3
-    log.info(f"flattened output: {result.output_filelist}")
     if temporary_log is not None:
         assert log_file is not None
         try:

@@ -19,7 +19,7 @@ ff 逐项映射另见 [FF_FEATURES.md](FF_FEATURES.md)。
 
 ```bash
 export DV_HOME="$PWD/tests/fixtures/esim-demo-project/dv"
-export DV_TMP=/tmp/esim-demo-runs
+export SIM_TMP=/tmp/esim-demo-runs
 source "$DV_HOME/xxx/yyy/env/feature_setup.sh"
 ```
 
@@ -167,7 +167,7 @@ top_tb 会输出一条 common glob waiver 和一条 DTB-local regex waiver；Y-2
 编译日志噪声由 common regex 精确放过。原始日志不会被删除或改写。
 
 ```bash
-esim check "$DV_TMP/xxx.yyy/full/features.complete"
+esim check "$SIM_TMP/xxx.yyy/full/features.complete"
 ```
 
 `check` 只读取快照、重新合并当前 waiver 并重判 `simv.log`，不会再次执行 ff、hook、
@@ -179,7 +179,7 @@ VCS 或 simv。Command failure 不能被 waiver 放过。锁冲突、非法 incl
 以 yyy complete/full 为例：
 
 ```text
-$DV_TMP/xxx.yyy/full/features.complete/
+$SIM_TMP/xxx.yyy/full/features.complete/
 ├── flattened.f
 ├── rules.yaml
 ├── tc.yaml
@@ -209,7 +209,7 @@ esim xxx.zzz:features.complete -f full \
 ```
 
 随后用团队批准的 Verdi Y-2026.03 启动器打开
-`$DV_TMP/xxx.zzz/full/features.complete/simv.daidir`。demo 默认验证 KDB；没有主动
+`$SIM_TMP/xxx.zzz/full/features.complete/simv.daidir`。demo 默认验证 KDB；没有主动
 生成 FSDB，波形 dump 不是 esim 配置能力。
 
 ## 退出码

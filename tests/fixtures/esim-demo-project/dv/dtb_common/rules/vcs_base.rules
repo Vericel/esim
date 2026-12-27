@@ -6,7 +6,7 @@ simulator: vcs
 
 ff:
   hooks:
-    before:
+    pre:
       - source $DV_HOME/dtb_common/env/common_setup.sh && echo "common ff setup complete"
 
 run:
